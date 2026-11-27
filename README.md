@@ -21,6 +21,11 @@ Stack: Node.js/Express + PostgreSQL, desplegable en Render.
 - **Actividad**: log de auditoría de ingresos, cargas, ediciones, confirmaciones, descargas y usuarios (sin contraseñas).
 - Usuario de emergencia (administrador) por variables `APP_USER` / `APP_PASSWORD`. `SESSION_SECRET` firma las sesiones.
 
+## Meses independientes
+- Cada **mes de trabajo** es un maestro independiente: tiene su propio maestro (Excel subido para ese mes) y sus propias cargas.
+- Las cargas de un mes se cruzan y se suman **solo** al maestro de ese mes; nada pasa de un mes a otro.
+- **Cerrar periodo** guarda el consolidado del mes como su nuevo maestro vigente (los otros meses no se tocan).
+
 ## Periodo
 - Durante el periodo se suben cargas de **varios operadores** (Claro con su formato EMITIDOS; el resto con la **plantilla estándar** descargable). Pueden convivir varias en Preliminar.
 - Cada carga **procesada** se agrega al final del consolidado vigente, en el orden en que se procesa.

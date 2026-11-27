@@ -26,11 +26,11 @@
   <div class="cab">
     <div>
       <h1>Cargas de facturas</h1>
-      <div class="sub">Cada línea del archivo del proveedor genera exactamente una fila en DATA TELECOM. El consolidado no cambia hasta que proceses la carga.</div>
+      <div class="sub">Cada mes es un maestro independiente: su base + las cargas procesadas de ese mes. Cada línea del archivo genera exactamente una fila.</div>
     </div>
     <div class="fila">
       <div class="mesbox"><label for="mes">Mes de trabajo</label><input type="month" id="mes"><span class="est" id="mesEstado"></span></div>
-      <a class="btn" href="/api/consolidado/excel">⬇ Descargar consolidado</a>
+      <a class="btn" id="bDesc" href="/api/consolidado/excel">⬇ Descargar consolidado</a>
       <button class="btn pri" id="bCerrar" style="display:none" onclick="cerrarPeriodo()">🔒 Cerrar periodo</button></div>
   </div>
 
@@ -52,7 +52,7 @@
 
   <section class="card">
     <h2 id="tituloInc">Cargas incrementales</h2>
-    <div class="sub">Archivos de los operadores del mes seleccionado. Pasan de <b>Preliminar</b> a <b>Procesado</b> (se suman al consolidado vigente) y, al cerrar el periodo, a <b>Cerrado</b>.</div>
+    <div class="sub">Archivos de los operadores del mes seleccionado. Pasan de <b>Preliminar</b> a <b>Procesado</b> (se suman al maestro del mes) y, al cerrar el periodo, a <b>Cerrado</b>.</div>
     <div class="scroll" style="max-height:32vh;margin-top:10px"><table class="t" id="tCargas"><thead><tr>
       <th>#</th><th>Operador</th><th>Archivo</th><th>Estado</th><th class="num">Líneas</th><th class="num">Filas</th><th>Rango</th>
       <th class="num">Total archivo</th><th class="num">Pendientes</th><th>Creada por</th><th>Fecha</th><th></th></tr></thead><tbody></tbody></table></div>
@@ -86,7 +86,7 @@
       <div class="sub">Subir una nueva versión del maestro (solo administrador). Pasa a ser la base vigente; la versión actual y las cargas procesadas sobre ella quedan como <b>Reemplazadas</b>.</div>
       <form id="fHist" class="fila">
         <input type="file" name="archivo" accept=".xlsx" required>
-        <button type="submit" class="btn">Subir nueva versión del histórico</button>
+        <button type="submit" class="btn pri">Subir maestro del mes</button>
       </form>
     </div>
   </section>
@@ -115,11 +115,13 @@ async function api(url, opt = {}) {
 let MES = null, PER = null, ES_ADMIN = false; const ABIERTOS = new Set();
 const nombreMes = m => { const n = new Date(m + "-15").toLocaleDateString("es-PE", {month: "long", year: "numeric"}); return n.charAt(0).toUpperCase() + n.slice(1); };
 async function cargarResumen() {
-  const [r, p] = await Promise.all([api("/api/resumen"), api("/api/periodo" + (MES ? "?mes=" + MES : ""))]);
-  PER = p; MES = p.mes; $("#mes").value = MES; try { localStorage.setItem("data_telecom_mes", MES); } catch (e) {}
+  const p = await api("/api/periodo" + (MES ? "?mes=" + MES : ""));
+  PER = p; MES = p.mes;
+  const r = await api("/api/resumen?mes=" + MES);
+  $("#bDesc").href = "/api/consolidado/excel?mes=" + MES; $("#bDesc").textContent = `⬇ Consolidado ${p.nombre}`; $("#mes").value = MES; try { localStorage.setItem("data_telecom_mes", MES); } catch (e) {}
   const etq = {abierto: "Abierto", cerrado: "Cerrado", bloqueado: "En espera", anterior: "Sin cargas"};
   $("#mesEstado").className = "est " + p.estado; $("#mesEstado").textContent = etq[p.estado] || p.estado;
-  $("#bCerrar").style.display = ES_ADMIN && (p.estado === "abierto" || p.procesadas_sin_cerrar) ? "" : "none";
+  $("#bCerrar").style.display = ES_ADMIN && p.base && (p.estado === "abierto" || p.procesadas_sin_cerrar) ? "" : "none";
   $("#bCerrar").textContent = p.estado === "cerrado" ? "🔒 Actualizar cierre" : "🔒 Cerrar periodo";
   const pr = p.procesado || {filas: 0, soles: 0, cargas: 0}, pl = p.preliminar || {filas: 0, cargas: 0}, ce = p.cerrado || {filas: 0, soles: 0, cargas: 0};
   $("#tituloInc").textContent = `Cargas incrementales · ${p.nombre}`;
@@ -131,15 +133,16 @@ async function cargarResumen() {
       <div class="kpi"><div class="v">${N(r.filas)}</div><div class="l">Consolidado vigente hoy</div></div>`;
   } else {
     $("#kpisMes").innerHTML = `
-      <div class="kpi"><div class="v" style="color:#2F6FB0">${N(p.base?.filas)}</div><div class="l">Base histórica vigente${p.base ? ` (H${p.base.id})` : ""}</div></div>
+      <div class="kpi"><div class="v" style="color:#2F6FB0">${p.base ? N(p.base.filas) : "–"}</div><div class="l">${p.base ? `Maestro de ${p.nombre} (H${p.base.id})` : `${p.nombre} aún no tiene maestro`}</div></div>
       <div class="kpi"><div class="v" style="color:#9a6516"><span class="op">+</span>${N(pr.filas)}</div><div class="l">Incremental procesado en ${p.nombre} · ${pr.cargas} carga${pr.cargas === 1 ? "" : "s"} · S/ ${S(pr.soles)}</div></div>
-      <div class="kpi"><div class="v"><span class="op">=</span>${N(r.filas)}</div><div class="l">Consolidado (maestro actualizado) · última fila ${r.ultima_fila ?? "–"}</div></div>
+      <div class="kpi"><div class="v"><span class="op">=</span>${N(r.filas)}</div><div class="l">Consolidado de ${p.nombre} · última fila ${r.ultima_fila ?? "–"}</div></div>
       <div class="kpi"><div class="v ${pl.filas ? "mal" : ""}">${N(pl.filas)}</div><div class="l">Filas en preliminar (${pl.cargas} carga${pl.cargas === 1 ? "" : "s"}): se suman al procesarlas</div></div>`;
   }
   const av = $("#avisoMes");
-  const txt = p.estado === "cerrado" ? `🔒 <b>${p.nombre}</b> se cerró en la base histórica <b>H${p.cierre.id}</b>. Puedes seguir cargando y procesando cambios en este mes${p.procesadas_sin_cerrar ? `; hay <b>${p.procesadas_sin_cerrar}</b> carga(s) procesada(s) después del cierre: usa <b>Actualizar cierre</b> para consolidarlas` : ""}.` : "";
+  const txt = !p.base ? `📄 <b>${p.nombre}</b> todavía no tiene maestro. Súbelo en <b>Bases históricas</b> (abajo) para empezar a cargar los operadores de este mes.`
+    : p.estado === "cerrado" ? `🔒 <b>${p.nombre}</b> se cerró en la base histórica <b>H${p.cierre.id}</b>. Puedes seguir cargando y procesando cambios en este mes${p.procesadas_sin_cerrar ? `; hay <b>${p.procesadas_sin_cerrar}</b> carga(s) procesada(s) después del cierre: usa <b>Actualizar cierre</b> para consolidarlas` : ""}.` : "";
   av.innerHTML = txt ? `<div style="font-size:13.5px">${txt}</div>` : ""; av.style.display = txt ? "" : "none";
-  $("#secNueva").style.display = puedeEditar ? "" : "none";
+  $("#secNueva").style.display = puedeEditar && p.base ? "" : "none";
 }
 async function cargarCargas() {
   const rows = await api("/api/cargas" + (MES ? "?mes=" + MES : ""));
@@ -147,6 +150,7 @@ async function cargarCargas() {
   const fecha = d => new Date(d).toLocaleString("es-PE", {dateStyle: "short", timeStyle: "short"});
   const inc = rows.filter(c => c.tipo !== "historico"), his = rows.filter(c => c.tipo === "historico");
   $("#secHist").style.display = ES_ADMIN && !PER?.base ? "" : "none";
+  if (!PER?.base) $("#secHist").querySelector(".sub").innerHTML = `Sube el maestro DATA TELECOM de <b>${PER.nombre}</b>. Es independiente de los otros meses: las cargas de ${PER.nombre} se sumarán solo a este maestro.`;
   $("#tituloHist").textContent = `Bases históricas (maestro) · ${PER ? PER.nombre : ""}`;
   $("#tCargas tbody").innerHTML = inc.map(c => `<tr onclick="verCarga(${c.id})" class="${sel(c)}">
     <td>${c.id}</td><td>${esc(c.proveedor)}</td><td>${esc(c.archivo)}</td><td><span class="est ${c.estado}">${ESTADO[c.estado] || c.estado}${c.estado === "cerrado" && c.cerrado_en ? " · H" + c.cerrado_en : ""}</span></td>
@@ -164,7 +168,7 @@ async function cargarCargas() {
     <td>H${c.id}</td><td>${esc(c.archivo)}${c.origen === "cierre" ? ' <span class="tipo incremental">Cierre de periodo</span>' : ""}</td><td><span class="est ${c.estado}">${ESTADO[c.estado] || c.estado}</span></td>
     <td class="num">${N(c.filas)}${vig && conInc.length ? `<div style="font-size:11.5px;color:#9a6516">+${N(totInc)} cargadas</div>` : ""}</td><td>${c.desde ?? ""}–${c.hasta ?? ""}</td><td class="num">S/ ${S(c.total_archivo)}</td>
     <td onclick="event.stopPropagation()">${lista.length ? `<details class="ops" data-id="${c.id}"${ABIERTOS.has(c.id) ? " open" : ""} ontoggle="this.open ? ABIERTOS.add(${c.id}) : ABIERTOS.delete(${c.id})"><summary>${resumen}</summary>${tabla}</details>` : ""}</td>
-    <td>${esc(c.creado_por) || "—"}</td><td>${fecha(c.creado_en)}</td></tr>`; }).join("") || `<tr><td colspan="9" style="color:var(--muted)">Sin bases históricas en ${PER ? PER.nombre : "este mes"}.${PER && PER.base ? ` La base vigente es H${PER.base.id} (${N(PER.base.filas)} filas).` : ""}</td></tr>`;
+    <td>${esc(c.creado_por) || "—"}</td><td>${fecha(c.creado_en)}</td></tr>`; }).join("") || `<tr><td colspan="9" style="color:var(--muted)">Sin bases históricas en ${PER ? PER.nombre : "este mes"}.</td></tr>`;
 }
 
 async function verCarga(id) {
@@ -254,7 +258,7 @@ async function cerrarPeriodo() {
   const [r, cs] = await Promise.all([api("/api/resumen"), api("/api/cargas?mes=" + MES)]);
   const pre = cs.filter(c => c.estado === "preliminar"), proc = cs.filter(c => c.estado === "procesado");
   if (pre.length) { msg(`Hay ${pre.length} carga(s) preliminar(es) en ${PER.nombre} (${pre.map(c => "#" + c.id + " " + c.proveedor).join(", ")}). Procésalas o descártalas antes de cerrar.`, "err"); return; }
-  if (!confirm(`${PER.estado === "cerrado" ? "Actualizar el cierre de" : "Cerrar"} ${PER.nombre}:\n\n• Base vigente: ${PER.base ? "H" + PER.base.id + " · " + N(PER.base.filas) + " filas" : "–"}\n• Incremental del mes: ${proc.length} carga(s) (${[...new Set(proc.map(c => c.proveedor))].join(", ") || "ninguna"}) · ${N(proc.reduce((a, c) => a + c.filas, 0))} filas\n• Consolidado resultante: ${N(r.filas)} filas\n\nEl consolidado pasa a ser la nueva base histórica vigente. Las cargas del mes quedan Cerradas y el mes, en solo lectura. ¿Continuar?`)) return;
+  if (!confirm(`${PER.estado === "cerrado" ? "Actualizar el cierre de" : "Cerrar"} ${PER.nombre}:\n\n• Maestro del mes: ${PER.base ? "H" + PER.base.id + " · " + N(PER.base.filas) + " filas" : "–"}\n• Incremental del mes: ${proc.length} carga(s) (${[...new Set(proc.map(c => c.proveedor))].join(", ") || "ninguna"}) · ${N(proc.reduce((a, c) => a + c.filas, 0))} filas\n• Consolidado resultante: ${N(r.filas)} filas\n\nEl consolidado del mes se guarda como su nuevo maestro vigente y las cargas del mes quedan Cerradas. Los otros meses no se tocan. ¿Continuar?`)) return;
   try { const x = await api("/api/periodo/cerrar", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({mes: MES})});
     msg(`${PER.nombre} cerrado: nueva base histórica vigente H${x.id} con ${N(x.filas)} filas (S/ ${S(x.total)}).`); refrescar(x.id);
   } catch (e) { msg(e.message, "err"); }
@@ -272,7 +276,7 @@ $("#fCarga").onsubmit = async e => {
 };
 $("#fHist").onsubmit = async e => {
   e.preventDefault();
-  if (!confirm("Se creará una nueva versión vigente del histórico.\nLa versión actual y las cargas procesadas sobre ella quedarán como Reemplazadas (se conservan para consulta).\n¿Continuar?")) return;
+  if (!confirm(`Se cargará el maestro de ${PER.nombre}.\n¿Continuar?`)) return;
   const b = e.target.querySelector("button"); b.disabled = true; msg("Cargando histórico… puede tardar un minuto.");
   try { const fdh = new FormData(e.target); fdh.append("mes", MES); const r = await api("/api/historico", {method: "POST", body: fdh});
     msg(`Nueva versión #${r.id} del histórico vigente: ${N(r.filas)} filas, última fila ${r.ultima_fila}.${r.reemplazadas ? ` ${r.reemplazadas} versión/carga anterior quedó como Reemplazada.` : ""}`); e.target.reset(); refrescar(r.id); }

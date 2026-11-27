@@ -31,9 +31,9 @@
   <div class="cab">
     <div>
       <h1>Gráficos de carga</h1>
-      <div class="sub">Volumen del consolidado DATA TELECOM: lo que vino del maestro (histórico) frente a lo que se fue sumando con las cargas incrementales.</div>
+      <div class="sub">Volumen del maestro del mes seleccionado: lo que vino del maestro frente a lo que se sumó con las cargas incrementales de ese mes.</div>
     </div>
-    <div class="seg" id="medida"><button data-m="filas" class="on">Filas</button><button data-m="soles">Monto S/</button></div>
+    <div class="fila"><div style="display:flex;align-items:center;gap:8px;background:#fff;border:1px solid var(--line);border-radius:10px;padding:4px 10px"><span style="font-size:12px;color:var(--muted);font-weight:600">Mes</span><input type="month" id="mesG" style="font:inherit;font-weight:600;border:0;background:transparent"></div><div class="seg" id="medida"><button data-m="filas" class="on">Filas</button><button data-m="soles">Monto S/</button></div></div>
   </div>
 
   <div class="kpis" id="kpis"></div>
@@ -214,7 +214,10 @@ function pintar() {
 document.querySelectorAll("#medida button").forEach(b => b.onclick = () => { medida = b.dataset.m; pintar(); });
 let t; addEventListener("resize", () => { clearTimeout(t); t = setTimeout(() => D && pintar(), 150); });
 nav("Gráficos");
-fetch("/api/graficos").then(r => r.json()).then(d => { D = d; pintar(); });
+let MESG = null; try { MESG = localStorage.getItem("data_telecom_mes"); } catch (e) {}
+function cargarG() { fetch("/api/graficos" + (MESG ? "?mes=" + MESG : "")).then(r => r.json()).then(d => { D = d; MESG = d.mes; document.getElementById("mesG").value = d.mes; pintar(); }); }
+document.getElementById("mesG").onchange = e => { if (!e.target.value) return; MESG = e.target.value; try { localStorage.setItem("data_telecom_mes", MESG); } catch (x) {} cargarG(); };
+cargarG();
 </script>
 </body>
 </html>

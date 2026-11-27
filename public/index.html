@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DATA TELECOM · Carga de facturas</title>
+<style>
+  :root { --azul:#1F4E78; --amarillo:#FFF2CC; --naranja:#F8CBAD; --rojo:#FF7C80; --gris:#f4f6f8; --borde:#d9dee4; --texto:#1d2733; }
+  * { box-sizing: border-box; }
+  body { margin:0; font: 14px/1.45 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; color:var(--texto); background:#fff; }
+  header { background:var(--azul); color:#fff; padding:14px 24px; display:flex; align-items:center; gap:24px; flex-wrap:wrap; }
+  header h1 { font-size:18px; margin:0; font-weight:600; }
+  header .kpi { font-size:13px; opacity:.9; }
+  header .kpi b { font-size:15px; }
+  main { padding:20px 24px; max-width:1600px; margin:auto; }
+  section { margin-bottom:24px; }
+  h2 { font-size:15px; margin:0 0 10px; }
+  .card { border:1px solid var(--borde); border-radius:8px; padding:14px 16px; background:#fff; }
+  .row { display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  button, .btn { border:1px solid var(--azul); background:var(--azul); color:#fff; border-radius:6px; padding:6px 12px; font-size:13px; cursor:pointer; text-decoration:none; display:inline-block; }
+  button.sec, .btn.sec { background:#fff; color:var(--azul); }
+  button.peligro { background:#fff; color:#b42318; border-color:#b42318; }
+  button:disabled { opacity:.5; cursor:default; }
+  table { border-collapse:collapse; width:100%; font-size:12.5px; }
+  th, td { border-bottom:1px solid var(--borde); padding:5px 7px; text-align:left; white-space:nowrap; }
+  th { background:var(--gris); position:sticky; top:0; z-index:1; font-weight:600; }
+  td.num, th.num { text-align:right; font-variant-numeric:tabular-nums; }
+  .wrap { max-height:62vh; overflow:auto; border:1px solid var(--borde); border-radius:8px; }
+  .chg { background:var(--amarillo); }
+  tr.nuevo td { background:var(--naranja); }
+  tr.nuevo td.chg { background:var(--amarillo); }
+  td.pend { background:var(--rojo) !important; }
+  td input { width:100%; min-width:90px; border:1px solid #bbb; border-radius:4px; padding:2px 4px; font-size:12px; background:#fff; }
+  .tag { display:inline-block; padding:1px 8px; border-radius:10px; font-size:12px; }
+  .tag.preliminar { background:#fff4e5; color:#a15c00; } .tag.confirmada { background:#e7f6ec; color:#1e7b3c; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; }
+  .stat { background:var(--gris); border-radius:8px; padding:10px 12px; }
+  .stat .v { font-size:18px; font-weight:600; } .stat .l { font-size:12px; color:#5b6773; }
+  .ok { color:#1e7b3c; } .mal { color:#b42318; }
+  .leyenda span { display:inline-block; padding:1px 8px; border-radius:4px; margin-right:8px; font-size:12px; }
+  .msg { padding:10px 12px; border-radius:6px; margin:10px 0; display:none; }
+  .msg.err { background:#fde8e8; color:#8a1c1c; display:block; } .msg.inf { background:#e8f1fb; color:#1f4e78; display:block; }
+  details summary { cursor:pointer; color:var(--azul); }
+  .obs { max-width:380px; overflow:hidden; text-overflow:ellipsis; }
+</style>
+</head>
+<body>
+<header>
+  <h1>DATA TELECOM · Carga de facturas</h1>
+  <div class="kpi">Consolidado: <b id="kFilas">–</b> filas · última fila <b id="kUltima">–</b></div>
+  <a class="btn sec" href="/api/consolidado/excel" style="margin-left:auto;background:#fff">Descargar consolidado</a>
+</header>
+<main>
+  <div id="msg" class="msg"></div>
+
+  <section class="card">
+    <h2>Nueva carga</h2>
+    <form id="fCarga" class="row">
+      <select name="proveedor"><option>Claro</option></select>
+      <input type="file" name="archivo" accept=".xlsx" required>
+      <button type="submit">Procesar preliminar</button>
+      <span style="color:#5b6773;font-size:12px">Cada línea del archivo genera exactamente una fila. No se modifica el consolidado hasta que confirmes.</span>
+    </form>
+  </section>
+
+  <section>
+    <h2>Cargas</h2>
+    <div class="wrap" style="max-height:30vh"><table id="tCargas"><thead><tr>
+      <th>#</th><th>Proveedor</th><th>Archivo</th><th>Estado</th><th class="num">Líneas</th><th class="num">Filas</th><th>Rango</th>
+      <th class="num">Total archivo</th><th class="num">Pendientes</th><th>Creada</th><th></th></tr></thead><tbody></tbody></table></div>
+  </section>
+
+  <section id="detalle" style="display:none">
+    <div class="row" style="justify-content:space-between">
+      <h2 id="dTitulo"></h2>
+      <div class="row" id="dAcciones"></div>
+    </div>
+    <div id="dResumen"></div>
+    <div class="row" style="margin:12px 0">
+      <select id="fFiltro">
+        <option value="todos">Todas las filas</option><option value="pend">Con pendientes (rojo)</option>
+        <option value="nuevo">Circuitos sin histórico</option><option value="obs">Con observación</option>
+      </select>
+      <input id="fBuscar" placeholder="Buscar CID, local o recibo" style="padding:5px 8px;width:240px">
+      <span id="fCuenta" style="color:#5b6773"></span>
+      <span class="leyenda" style="margin-left:auto"><span class="chg">Dato de la factura</span><span style="background:var(--naranja)">Sin histórico</span><span style="background:var(--rojo)">Pendiente</span></span>
+    </div>
+    <div class="wrap"><table id="tFilas"><thead></thead><tbody></tbody></table></div>
+  </section>
+
+  <section class="card">
+    <details><summary>Histórico (migración inicial del maestro Excel)</summary>
+      <form id="fHist" class="row" style="margin-top:10px">
+        <input type="file" name="archivo" accept=".xlsx" required>
+        <label><input type="checkbox" name="reemplazar" value="si"> Reemplazar lo cargado (borra histórico y cargas)</label>
+        <button type="submit" class="sec">Cargar histórico</button>
+      </form>
+    </details>
+  </section>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const S = n => n == null ? '' : Number(n).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const F = d => d ? `${d.slice(8,10)}/${d.slice(5,7)}/${d.slice(0,4)}` : '';
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
+const PEND = ['subcuenta','ceco','tipo','status'];
+const COLS = [['orden','Fila'],['local','Local'],['cid','CID'],['razon_social','Razón Social'],['subcuenta','Subcuenta'],['ceco','CECO'],
+  ['tipo','Tipo'],['status','Status'],['unidad','Unidad'],['servicio','Servicio'],['mes','Mes'],['tipo_servicio','Tipo de Servicio'],
+  ['recibo','Recibo'],['fecha_emision','Emisión'],['fecha_vencimiento','Vencimiento'],['costo_soles','Costo Soles'],['observacion','Observación']];
+let actual = null;
+
+function msg(t, tipo = 'inf') { const m = $('#msg'); m.className = 'msg ' + (t ? tipo : ''); m.textContent = t || ''; if (t) window.scrollTo(0, 0); }
+async function api(url, opt = {}) {
+  const r = await fetch(url, opt); const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.statusText); return j;
+}
+
+async function cargarResumen() {
+  const r = await api('/api/resumen');
+  $('#kFilas').textContent = (r.filas || 0).toLocaleString('es-PE'); $('#kUltima').textContent = r.ultima_fila || '–';
+}
+async function cargarCargas() {
+  const rows = await api('/api/cargas');
+  $('#tCargas tbody').innerHTML = rows.map(c => `<tr>
+    <td>${c.id}</td><td>${esc(c.proveedor)}</td><td>${esc(c.archivo)}</td><td><span class="tag ${c.estado}">${c.estado}</span></td>
+    <td class="num">${c.lineas}</td><td class="num ${c.lineas === c.filas ? 'ok' : 'mal'}">${c.filas}</td><td>${c.desde ?? ''}–${c.hasta ?? ''}</td>
+    <td class="num">${S(c.total_archivo)}</td><td class="num">${c.pendientes || ''}</td><td>${new Date(c.creado_en).toLocaleString('es-PE')}</td>
+    <td><button class="sec" onclick="verCarga(${c.id})">Ver</button></td></tr>`).join('') || '<tr><td colspan="11">Aún no hay cargas</td></tr>';
+}
+
+async function verCarga(id) {
+  actual = await api('/api/cargas/' + id);
+  const c = actual.carga, pre = c.estado === 'preliminar';
+  $('#detalle').style.display = '';
+  $('#dTitulo').innerHTML = `Carga #${c.id} · ${esc(c.archivo)} <span class="tag ${c.estado}">${c.estado}</span>`;
+  $('#dAcciones').innerHTML = `<a class="btn sec" href="/api/cargas/${c.id}/excel">Descargar preliminar (Excel)</a>` +
+    (pre ? `<button class="peligro" onclick="descartar(${c.id})">Descartar</button><button onclick="confirmar(${c.id})">Confirmar y cargar al consolidado</button>` : '');
+  const R = c.resumen, filas = actual.filas;
+  const cargado = filas.reduce((a, f) => a + Number(f.costo_soles || 0) + Number(f.costo_dolar || 0), 0);
+  const pend = filas.filter(esPend).length;
+  let html = `<div class="grid">
+    <div class="stat"><div class="v">${R.lineas}</div><div class="l">Líneas en el archivo</div></div>
+    <div class="stat"><div class="v ${R.lineas === filas.length ? 'ok' : 'mal'}">${filas.length}</div><div class="l">Filas a agregar (${filas[0]?.orden ?? ''}–${filas.at(-1)?.orden ?? ''})</div></div>
+    <div class="stat"><div class="v">S/ ${S(R.total_archivo)}</div><div class="l">Total archivo sin IGV</div></div>
+    <div class="stat"><div class="v ${Math.abs(cargado - R.total_archivo) < 0.01 ? 'ok' : 'mal'}">S/ ${S(cargado)}</div><div class="l">Total cargado</div></div>
+    <div class="stat"><div class="v ${pend ? 'mal' : 'ok'}">${pend}</div><div class="l">Filas con pendientes</div></div>
+    <div class="stat"><div class="v ${R.duplicados.length ? 'mal' : 'ok'}">${R.duplicados.length}</div><div class="l">Posibles duplicados ya cargados</div></div>
+  </div><table style="margin-top:12px"><thead><tr><th>Mes</th><th>Comparado contra</th><th class="num">Líneas</th><th class="num">Con histórico</th>
+  <th class="num">Sin histórico</th><th class="num">Histórico antiguo</th><th class="num">Compartidas</th><th class="num">Periodos anteriores</th>
+  <th class="num">Total S/</th><th class="num">No vinieron</th></tr></thead><tbody>`;
+  for (const [m, s] of Object.entries(R.meses)) html += `<tr><td>${m}</td><td>${s.mes_comparado || '–'}</td><td class="num">${s.lineas}</td>
+    <td class="num">${s.con_historico}</td><td class="num">${s.sin_historico}</td><td class="num">${s.historico_antiguo}</td><td class="num">${s.compartidas}</td>
+    <td class="num">${s.periodos_anteriores}</td><td class="num">${S(s.total)}</td><td class="num">${s.no_vinieron.length}</td></tr>`;
+  $('#dResumen').innerHTML = html + '</tbody></table>';
+  $('#tFilas thead').innerHTML = '<tr>' + COLS.map(([k, h]) => `<th class="${k === 'costo_soles' ? 'num' : ''}">${h}</th>`).join('') + (pre ? '<th></th>' : '') + '</tr>';
+  pintar();
+  $('#detalle').scrollIntoView({ behavior: 'smooth' });
+}
+const esPend = f => f.origen !== 'historico' && PEND.some(k => !f[k]);
+
+function pintar() {
+  const pre = actual.carga.estado === 'preliminar', q = $('#fBuscar').value.trim().toLowerCase(), fl = $('#fFiltro').value;
+  const vis = actual.filas.filter(f =>
+    (fl === 'todos' || (fl === 'pend' && esPend(f)) || (fl === 'nuevo' && f.origen === 'nuevo') || (fl === 'obs' && f.observacion)) &&
+    (!q || [f.cid, f.local, f.recibo].some(v => String(v ?? '').toLowerCase().includes(q))));
+  $('#fCuenta').textContent = `${vis.length} de ${actual.filas.length} filas`;
+  $('#tFilas tbody').innerHTML = vis.slice(0, 2000).map(f => {
+    const ch = new Set(f.campos_cambiados || []);
+    const tds = COLS.map(([k]) => {
+      const pend = f.origen !== 'historico' && PEND.includes(k) && !f[k];
+      const cls = [ch.has(k) ? 'chg' : '', pend ? 'pend' : '', k === 'costo_soles' ? 'num' : '', k === 'observacion' ? 'obs' : ''].join(' ');
+      let v = k === 'costo_soles' ? S(f[k]) : ['mes','fecha_emision','fecha_vencimiento'].includes(k) ? F(f[k]) : esc(f[k]);
+      if (pre && (PEND.includes(k) || (f.origen === 'nuevo' && ['local','unidad'].includes(k))))
+        v = `<input value="${esc(f[k])}" onchange="editar(${f.id},'${k}',this.value)">`;
+      return `<td class="${cls}" title="${k === 'observacion' ? esc(f[k]) : ''}">${v}</td>`;
+    }).join('');
+    const btn = pre && f.origen === 'nuevo' ? `<td><button class="sec" title="Copia Local, Subcuenta, CECO, Tipo, Status y Unidad a todas las líneas de este CID" onclick="aplicarCid(${f.id})">Aplicar al CID</button></td>` : (pre ? '<td></td>' : '');
+    return `<tr class="${f.origen === 'nuevo' ? 'nuevo' : ''}">${tds}${btn}</tr>`;
+  }).join('');
+}
+
+async function editar(id, campo, valor) {
+  try { const f = await api('/api/filas/' + id, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ campo, valor }) });
+    Object.assign(actual.filas.find(x => x.id === id), f); pintar(); cargarCargas();
+  } catch (e) { msg(e.message, 'err'); }
+}
+async function aplicarCid(id) {
+  const f = actual.filas.find(x => x.id === id);
+  const campos = Object.fromEntries(['local','subcuenta','ceco','tipo','status','unidad'].map(k => [k, f[k] ?? '']));
+  try { const r = await api(`/api/cargas/${actual.carga.id}/completar-cid`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cid_num: f.cid_num, campos }) });
+    msg(`Se completaron ${r.actualizadas} filas del CID ${f.cid}`); verCarga(actual.carga.id); cargarCargas();
+  } catch (e) { msg(e.message, 'err'); }
+}
+async function confirmar(id) {
+  const pend = actual.filas.filter(esPend).length;
+  if (!confirm(`Se agregarán ${actual.filas.length} filas al consolidado.` + (pend ? `\n${pend} filas todavía tienen pendientes (quedarán en rojo).` : '') + '\n¿Confirmar?')) return;
+  try { await api(`/api/cargas/${id}/confirmar`, { method: 'POST' }); msg('Carga confirmada y agregada al consolidado'); refrescar(id); } catch (e) { msg(e.message, 'err'); }
+}
+async function descartar(id) {
+  if (!confirm('Se descartará la carga preliminar completa. ¿Continuar?')) return;
+  try { await api('/api/cargas/' + id, { method: 'DELETE' }); $('#detalle').style.display = 'none'; msg('Carga descartada'); refrescar(); } catch (e) { msg(e.message, 'err'); }
+}
+async function refrescar(id) { await Promise.all([cargarResumen(), cargarCargas()]); if (id) verCarga(id); }
+
+$('#fCarga').onsubmit = async e => {
+  e.preventDefault(); const b = e.target.querySelector('button'); b.disabled = true; msg('Procesando archivo…');
+  try { const r = await api('/api/cargas', { method: 'POST', body: new FormData(e.target) });
+    msg(`Preliminar listo: ${r.resumen.lineas} líneas → ${r.resumen.filas} filas (${r.resumen.desde}–${r.resumen.hasta}). Revisa y confirma.`);
+    e.target.reset(); await refrescar(r.id);
+  } catch (err) { msg(err.message, 'err'); } finally { b.disabled = false; }
+};
+$('#fHist').onsubmit = async e => {
+  e.preventDefault(); const b = e.target.querySelector('button'); b.disabled = true; msg('Cargando histórico… (puede tardar un minuto)');
+  try { const r = await api('/api/historico', { method: 'POST', body: new FormData(e.target) }); msg(`Histórico cargado: ${r.filas} filas, última fila ${r.ultima_fila}`); refrescar(); }
+  catch (err) { msg(err.message, 'err'); } finally { b.disabled = false; }
+};
+$('#fFiltro').onchange = pintar; $('#fBuscar').oninput = pintar;
+refrescar();
+</script>
+</body>
+</html>

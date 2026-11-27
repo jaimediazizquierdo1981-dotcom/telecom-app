@@ -1,0 +1,52 @@
+# DATA TELECOM · Carga de facturas de telecom (NGR)
+
+App web para agregar las facturas de Claro al consolidado **DATA TELECOM** con reglas fijas, preliminar y validación antes de confirmar.
+Stack: Node.js/Express + PostgreSQL, desplegable en Render.
+
+## Reglas de carga (motor en `src/engine.js`)
+1. **1 línea del archivo = 1 fila** en el consolidado (la app bloquea la carga si no cuadra).
+2. Cruce por **número de circuito** (`CID.1964779` → `1964779`) contra el último mes con histórico de ese CID.
+3. De la línea salen **Mes (= mes de emisión), Tipo de Servicio, Recibo (sin FAC-/REC-), Emisión, Vencimiento y Costo** → amarillo.
+   El resto (local, subcuenta, razón social, CECO, tipo, status, unidad…) se copia de la fila previa del CID.
+4. **Cobros de periodos anteriores**: van con el Mes de emisión; el periodo se anota en Observación.
+5. **Circuito compartido** entre locales: una sola fila (primer local, % = 1) y el reparto se anota en Observación.
+6. **CID sin histórico**: se llena con los datos de Claro (sucursal, razón social normalizada, unidad); Subcuenta, CECO, Tipo y Status quedan **en rojo** para completar.
+7. Control de **posibles duplicados** (mismo recibo + CID + monto ya cargado) y de **circuitos que no vinieron** respecto al mes anterior.
+
+## Flujo
+1. **Histórico (una sola vez):** sección "Histórico" → subir el maestro Excel (hoja DATA TELECOM).
+2. **Nueva carga:** subir el archivo EMITIDOS de Claro → se genera un **preliminar** (no toca el consolidado).
+3. Revisar totales y resumen por mes; completar pendientes en pantalla ("Aplicar al CID" copia los datos a todas las líneas del mismo circuito).
+4. **Confirmar** → las filas pasan al consolidado. También se puede **descartar**.
+5. Descargar el **preliminar** (incluye hoja "No vinieron") o el **consolidado** completo en Excel.
+
+## Correr local
+```bash
+cp .env.example .env      # ajustar DATABASE_URL
+npm install
+npm run migrate
+npm run seed -- "/ruta/DATOS_TELECOM.xlsx"   # opcional: histórico por consola
+npm start                 # http://localhost:3000
+```
+
+## Desplegar en Render
+1. Subir el repo a GitHub.
+2. Render → **New → Blueprint** → seleccionar el repo (usa `render.yaml`: web service + PostgreSQL).
+3. Definir `APP_PASSWORD` (usuario por defecto `admin`).
+4. Entrar a la app y cargar el histórico desde la sección "Histórico".
+
+## Estructura
+```
+src/server.js    API + archivos estáticos
+src/engine.js    reglas de cruce Claro → DATA TELECOM
+src/excel.js     lectura de Claro (SheetJS), lectura del maestro y exportación (ExcelJS)
+src/schema.sql   tablas cargas y data_telecom
+public/index.html interfaz
+scripts/         migrate y seed
+```
+
+## Pendiente (siguientes fases)
+- Fiberlux (lectura de factura PDF con Claude API) y otros proveedores.
+- Sugerencia de local/CECO para CID nuevos por nombre de sucursal.
+- Automatización con n8n (archivo por correo/Drive → preliminar → aviso).
+- Usuarios con roles (Tecnología / Contabilidad).

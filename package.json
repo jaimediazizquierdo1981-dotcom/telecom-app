@@ -1,0 +1,22 @@
+{
+  "name": "ngr-data-telecom",
+  "version": "1.0.0",
+  "description": "Carga de facturas de telecom (Claro) al consolidado DATA TELECOM de NGR",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "migrate": "node scripts/migrate.js",
+    "seed": "node scripts/seed.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.5",
+    "exceljs": "^4.4.0",
+    "express": "^4.21.0",
+    "multer": "^1.4.5-lts.1",
+    "pg": "^8.13.0",
+    "xlsx": "^0.18.5"
+  }
+}

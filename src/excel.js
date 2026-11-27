@@ -27,38 +27,61 @@ const num = v => {
   return Number.isFinite(n) ? n : null;
 };
 
-/** Archivo de Claro (EMITIDOS): una línea por servicio.
+/** Archivo de facturas del operador: una línea por servicio facturado.
+ *  Formato EMITIDOS de Claro o la plantilla estándar (mismas columnas) para cualquier otro operador.
  *  Se lee con SheetJS porque Claro genera el xlsx con XML prefijado (x:workbook) que ExcelJS no abre. */
-async function parseClaro(buffer) {
+const SIN = {
+  circuito: ['CIRCUITO', 'CID', 'CID / NEGOCIO', 'CODIGO DE SERVICIO'], monto: ['MONTO SIN IGV', 'MONTO', 'IMPORTE SIN IGV', 'SUBTOTAL'],
+  factura: ['FACTURA', 'RECIBO', 'N° FACTURA', 'NUMERO DE FACTURA'], emision: ['FECHA DE EMISIÓN', 'FECHA DE EMISION', 'EMISION', 'EMISIÓN'],
+  vencimiento: ['FECHA DE VENCIMIENTO', 'VENCIMIENTO'], razon: ['RAZÓN SOCIAL', 'RAZON SOCIAL', 'CLIENTE'], sucursal: ['SUCURSAL', 'LOCAL', 'SEDE'],
+  descripcion: ['DESCRIPCION SERVICIO', 'DESCRIPCIÓN SERVICIO', 'DESCRIPCION', 'SERVICIO'], desde: ['DESDE', 'PERIODO DESDE'], hasta: ['HASTA', 'PERIODO HASTA'],
+  moneda: ['MONEDA'],
+};
+async function parseFacturas(buffer) {
   const wb = XLSX.read(buffer, { type: 'buffer', cellDates: false });
   for (const name of wb.SheetNames) {
     const data = XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, raw: true, defval: null });
-    const hdr = data.findIndex(r => {
-      const n = r.map(v => String(v ?? '').trim().toUpperCase());
-      return n.includes('CIRCUITO') && n.some(x => x.startsWith('MONTO SIN IGV'));
-    });
+    const norm = v => String(v ?? '').trim().toUpperCase();
+    const hdr = data.findIndex(r => { const n = r.map(norm); return SIN.circuito.some(k => n.includes(k)) && SIN.monto.some(k => n.includes(k)); });
     if (hdr < 0) continue;
     const map = {};
-    data[hdr].forEach((v, j) => { const k = String(v ?? '').trim().toUpperCase(); if (k && !(k in map)) map[k] = j; });
-    const g = (row, ...ks) => { for (const k of ks) if (k in map && row[map[k]] !== null && row[map[k]] !== '') return row[map[k]]; return null; };
+    data[hdr].forEach((v, j) => { const k = norm(v); if (k && !(k in map)) map[k] = j; });
+    const g = (row, campo) => { for (const k of SIN[campo]) if (k in map && row[map[k]] !== null && row[map[k]] !== '') return row[map[k]]; return null; };
     const lines = [];
     for (let i = hdr + 1; i < data.length; i++) {
       const row = data[i];
-      const circuito = g(row, 'CIRCUITO');
-      const monto = num(g(row, 'MONTO SIN IGV'));
+      const circuito = g(row, 'circuito'), monto = num(g(row, 'monto'));
       if (!circuito || monto === null) continue;
       lines.push({
-        linea: i + 1, razon: g(row, 'RAZÓN SOCIAL', 'RAZON SOCIAL'), factura: String(g(row, 'FACTURA') || '').trim(),
-        emision: iso(g(row, 'FECHA DE EMISIÓN', 'FECHA DE EMISION')), vencimiento: iso(g(row, 'FECHA DE VENCIMIENTO')),
-        sucursal: g(row, 'SUCURSAL'), circuito: String(circuito), descripcion: String(g(row, 'DESCRIPCION SERVICIO') || '').trim(),
-        desde: iso(g(row, 'DESDE')), hasta: iso(g(row, 'HASTA')), moneda: g(row, 'MONEDA'), monto,
+        linea: i + 1, razon: g(row, 'razon'), factura: String(g(row, 'factura') || '').trim(),
+        emision: iso(g(row, 'emision')), vencimiento: iso(g(row, 'vencimiento')), sucursal: g(row, 'sucursal'),
+        circuito: String(circuito), descripcion: String(g(row, 'descripcion') || '').trim(),
+        desde: iso(g(row, 'desde')), hasta: iso(g(row, 'hasta')), moneda: g(row, 'moneda'), monto,
       });
     }
     const malas = lines.filter(l => !l.emision || !cidNum(l.circuito));
     if (malas.length) throw new Error(`Hay ${malas.length} líneas sin fecha de emisión o sin número de circuito (ej. fila ${malas[0].linea})`);
     return lines;
   }
-  throw new Error('No encontré una hoja con las columnas CIRCUITO y MONTO SIN IGV (formato EMITIDOS de Claro)');
+  throw new Error('No encontré una hoja con las columnas CIRCUITO y MONTO SIN IGV. Usa el formato EMITIDOS de Claro o la plantilla estándar.');
+}
+
+/** Plantilla estándar para operadores que no entregan el formato de Claro */
+async function plantilla() {
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('FACTURAS');
+  const cols = ['RAZÓN SOCIAL', 'FACTURA', 'FECHA DE EMISIÓN', 'FECHA DE VENCIMIENTO', 'SUCURSAL', 'CIRCUITO', 'DESCRIPCION SERVICIO', 'DESDE', 'HASTA', 'MONEDA', 'MONTO SIN IGV'];
+  ws.addRow(cols);
+  ws.addRow(['BEMBOS S.A.C.', 'F001-00158310', new Date('2026-11-03'), new Date('2027-01-02'), 'PJ93 - Las Flores SJL', 'T-025715', 'Internet dedicado 100 Mbps', new Date('2026-11-01'), new Date('2026-11-30'), 'Soles', 180]);
+  ws.getRow(1).eachCell(c => { c.fill = AZUL; c.font = { bold: true, color: { argb: 'FFFFFFFF' } }; });
+  [3, 4, 8, 9].forEach(i => (ws.getColumn(i).numFmt = 'dd/mm/yyyy'));
+  [26, 18, 16, 18, 28, 14, 34, 12, 12, 10, 14].forEach((w, i) => (ws.getColumn(i + 1).width = w));
+  const n = wb.addWorksheet('INSTRUCCIONES');
+  ['Una fila por cada línea de la factura (servicio / circuito / periodo).', 'CIRCUITO: el código del servicio (CID). Se cruza solo por sus números contra el histórico del mismo operador.',
+    'MONTO SIN IGV: importe de la línea sin IGV. MONEDA: Soles o Dólares.', 'DESDE / HASTA: periodo que cobra la línea (si es anterior al mes de emisión se anota en Observación).',
+    'Borra la fila de ejemplo antes de subir el archivo.'].forEach(t => n.addRow([t]));
+  n.getColumn(1).width = 110;
+  return wb.xlsx.writeBuffer();
 }
 
 /** Hoja DATA TELECOM del maestro (encabezados en fila 2, datos desde fila 3) */
@@ -126,4 +149,4 @@ async function exportar(rows, { titulo = 'DATA TELECOM', noVinieron = null } = {
   return wb.xlsx.writeBuffer();
 }
 
-module.exports = { parseClaro, readMaster, exportar };
+module.exports = { parseFacturas, parseClaro: parseFacturas, readMaster, exportar, plantilla };

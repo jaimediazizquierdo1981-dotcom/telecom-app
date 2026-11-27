@@ -10,7 +10,10 @@
 <style>
   .cab{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap}
   .obs{max-width:380px;overflow:hidden;text-overflow:ellipsis}
-  #tCargas tr{cursor:pointer} #tCargas tr.sel td{background:#FBF0DC}
+  #tCargas tr,#tHist tr{cursor:pointer} #tCargas tr.sel td,#tHist tr.sel td{background:#FBF0DC}
+  details.ops summary{cursor:pointer;color:var(--accent);font-weight:600}
+  details.ops table{margin:6px 0 2px;border-collapse:collapse;font-size:12px;background:#fffdf8;border:1px solid var(--line)}
+  details.ops td,details.ops th{padding:3px 10px;border-bottom:1px solid #f0ece4;white-space:nowrap;text-align:left} details.ops .num{text-align:right}
 </style>
 </head>
 <body>
@@ -20,7 +23,7 @@
       <h1>Cargas de facturas</h1>
       <div class="sub">Cada línea del archivo del proveedor genera exactamente una fila en DATA TELECOM. El consolidado no cambia hasta que proceses la carga.</div>
     </div>
-    <a class="btn pri" href="/api/consolidado/excel">⬇ Descargar consolidado</a>
+    <div class="fila"><a class="btn" href="/api/consolidado/excel">⬇ Descargar consolidado</a><button class="btn pri" id="bCerrar" style="display:none" onclick="cerrarPeriodo()">🔒 Cerrar periodo</button></div>
   </div>
 
   <div class="kpis">
@@ -34,9 +37,9 @@
 
   <section class="card soloedita">
     <h2>Nueva carga</h2>
-    <div class="sub">Sube el archivo EMITIDOS de Claro. Se genera un preliminar para revisar y completar pendientes.</div>
+    <div class="sub">Sube el archivo de facturas de un operador: el formato EMITIDOS de Claro o la <a href="/api/plantilla">plantilla estándar</a> para los demás. Puedes tener varias cargas preliminares a la vez, de distintos operadores.</div>
     <form id="fCarga" class="fila">
-      <select name="proveedor"><option>Claro</option></select>
+      <input name="proveedor" list="lOperadores" placeholder="Operador (ej. Claro)" value="Claro" required style="width:200px"><datalist id="lOperadores"></datalist>
       <input type="file" name="archivo" accept=".xlsx" required>
       <button class="btn pri" type="submit">Procesar preliminar</button>
     </form>
@@ -44,7 +47,7 @@
 
   <section class="card">
     <h2>Cargas incrementales</h2>
-    <div class="sub">Archivos de los operadores (Claro, etc.). Pasan de Preliminar a Procesado. Haz clic en una fila para ver su detalle o descargarla.</div>
+    <div class="sub">Archivos de los operadores del periodo en curso. Pasan de <b>Preliminar</b> a <b>Procesado</b> (entran al consolidado vigente) y, al cerrar el periodo, a <b>Cerrado</b>.</div>
     <div class="scroll" style="max-height:32vh;margin-top:10px"><table class="t" id="tCargas"><thead><tr>
       <th>#</th><th>Operador</th><th>Archivo</th><th>Estado</th><th class="num">Líneas</th><th class="num">Filas</th><th>Rango</th>
       <th class="num">Total archivo</th><th class="num">Pendientes</th><th>Creada por</th><th>Fecha</th><th></th></tr></thead><tbody></tbody></table></div>
@@ -90,7 +93,7 @@ const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&
 const S = n => n == null ? "" : Number(n).toLocaleString("es-PE", {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const F = d => d ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : "";
 const N = n => (n ?? 0).toLocaleString("es-PE");
-const ESTADO = {preliminar: "Preliminar", procesado: "Procesado", vigente: "Vigente", reemplazado: "Reemplazado", confirmada: "Procesado"};
+const ESTADO = {preliminar: "Preliminar", procesado: "Procesado", vigente: "Vigente", reemplazado: "Reemplazado", cerrado: "Cerrado", confirmada: "Procesado"};
 const PEND = ["subcuenta", "ceco", "tipo", "status"];
 const COLS = [["orden", "Fila"], ["local", "Local"], ["cid", "CID"], ["razon_social", "Razón Social"], ["subcuenta", "Subcuenta"], ["ceco", "CECO"],
   ["tipo", "Tipo"], ["status", "Status"], ["unidad", "Unidad"], ["servicio", "Servicio"], ["mes", "Mes"], ["tipo_servicio", "Tipo de Servicio"],
@@ -116,16 +119,17 @@ async function cargarCargas() {
   const fecha = d => new Date(d).toLocaleString("es-PE", {dateStyle: "short", timeStyle: "short"});
   const inc = rows.filter(c => c.tipo !== "historico"), his = rows.filter(c => c.tipo === "historico");
   $("#tCargas tbody").innerHTML = inc.map(c => `<tr onclick="verCarga(${c.id})" class="${sel(c)}">
-    <td>${c.id}</td><td>${esc(c.proveedor)}</td><td>${esc(c.archivo)}</td><td><span class="est ${c.estado}">${ESTADO[c.estado] || c.estado}</span></td>
-    <td class="num">${N(c.lineas)}</td><td class="num ${c.lineas === c.filas ? "ok" : "mal"}">${N(c.filas)}</td><td>${c.desde ?? ""}–${c.hasta ?? ""}</td>
+    <td>${c.id}</td><td>${esc(c.proveedor)}</td><td>${esc(c.archivo)}</td><td><span class="est ${c.estado}">${ESTADO[c.estado] || c.estado}${c.estado === "cerrado" && c.cerrado_en ? " · H" + c.cerrado_en : ""}</span></td>
+    <td class="num">${N(c.lineas)}</td><td class="num ${c.lineas === c.filas ? "ok" : "mal"}">${N(c.filas)}</td><td>${c.estado === "preliminar" ? "provisional" : `${c.desde ?? ""}–${c.hasta ?? ""}`}</td>
     <td class="num">S/ ${S(c.total_archivo)}</td><td class="num ${c.pendientes ? "mal" : ""}">${c.pendientes || "–"}</td><td>${esc(c.creado_por) || "—"}</td>
     <td>${fecha(c.creado_en)}</td><td>${c.estado === "preliminar" && puedeEditar ? `<button class="btn pri" onclick="event.stopPropagation(); verCarga(${c.id})">Revisar y procesar →</button>` : ""}</td></tr>`).join("")
     || '<tr><td colspan="12" style="color:var(--muted)">Aún no hay cargas incrementales.</td></tr>';
-  $("#tHist tbody").innerHTML = his.map(c => { const ops = (c.operadores || "").split(", ").filter(Boolean);
+  $("#tHist tbody").innerHTML = his.map(c => { const ops = c.operadores || [];
     return `<tr onclick="verCarga(${c.id})" class="${sel(c)}">
-    <td>H${c.id}</td><td>${esc(c.archivo)}</td><td><span class="est ${c.estado}">${ESTADO[c.estado] || c.estado}</span></td>
+    <td>H${c.id}</td><td>${esc(c.archivo)}${c.origen === "cierre" ? ' <span class="tipo incremental">Cierre de periodo</span>' : ""}</td><td><span class="est ${c.estado}">${ESTADO[c.estado] || c.estado}</span></td>
     <td class="num">${N(c.filas)}</td><td>${c.desde ?? ""}–${c.hasta ?? ""}</td><td class="num">S/ ${S(c.total_archivo)}</td>
-    <td title="${esc(ops.join(", "))}">${ops.length ? esc(ops.slice(0, 3).join(", ")) + (ops.length > 3 ? ` +${ops.length - 3}` : "") : "—"}</td>
+    <td onclick="event.stopPropagation()">${ops.length ? `<details class="ops"><summary>${ops.length} operador${ops.length === 1 ? "" : "es"}</summary>
+      <table><tr><th>Operador</th><th class="num">Filas</th><th class="num">Suma S/</th></tr>${ops.map(o => `<tr><td>${esc(o.op)}</td><td class="num">${N(o.filas)}</td><td class="num">${S(o.soles)}</td></tr>`).join("")}</table></details>` : "—"}</td>
     <td>${esc(c.creado_por) || "—"}</td><td>${fecha(c.creado_en)}</td></tr>`; }).join("") || '<tr><td colspan="9" style="color:var(--muted)">Aún no se ha subido el maestro.</td></tr>';
 }
 
@@ -137,7 +141,8 @@ async function verCarga(id) {
   $("#dTitulo").innerHTML = `${hist ? "Histórico · versión" : "Carga"} #${c.id} · ${esc(c.archivo)} <span class="est ${c.estado}">${ESTADO[c.estado] || c.estado}</span>`;
   $("#dSub").textContent = c.estado === "preliminar" ? "Revisa los totales y completa los pendientes. Al procesar, las filas pasan al consolidado."
     : c.estado === "reemplazado" ? `Reemplazada el ${fecha(c.reemplazado_en)} por una versión más reciente del histórico. Se conserva solo para consulta y descarga.`
-    : hist ? `Base vigente del consolidado desde el ${fecha(c.creado_en)}.` : `Procesada el ${fecha(c.confirmado_en)}.`;
+    : c.estado === "cerrado" ? `Incluida en el cierre de periodo H${c.cerrado_en} (${fecha(c.reemplazado_en)}). Se conserva para consulta y descarga.`
+    : hist ? `Base vigente del consolidado desde el ${fecha(c.creado_en)}${c.origen === "cierre" ? ` (cierre del periodo ${c.periodo})` : ""}.` : `Procesada el ${fecha(c.confirmado_en)}.`;
   $("#dAcciones").innerHTML = `<a class="btn" href="/api/cargas/${c.id}/excel">⬇ Excel ${hist ? "de esta versión" : "de la carga"}</a>` +
     (pre ? `<button class="btn peligro" onclick="descartar(${c.id})">Descartar</button><button class="btn pri" onclick="confirmar(${c.id})">Procesar y cargar al consolidado</button>` : "");
   if (hist) {
@@ -211,6 +216,18 @@ async function descartar(id) {
   if (!confirm("Se descartará la carga preliminar completa. ¿Continuar?")) return;
   try { await api("/api/cargas/" + id, {method: "DELETE"}); actual = null; $("#detalle").style.display = "none"; msg("Carga descartada."); refrescar(); } catch (e) { msg(e.message, "err"); }
 }
+async function cerrarPeriodo() {
+  const r = await api("/api/resumen"), cs = await api("/api/cargas");
+  const pre = cs.filter(c => c.estado === "preliminar"), proc = cs.filter(c => c.estado === "procesado"), vig = cs.find(c => c.estado === "vigente");
+  if (pre.length) { msg(`Hay ${pre.length} carga(s) preliminar(es) (${pre.map(c => "#" + c.id + " " + c.proveedor).join(", ")}). Procésalas o descártalas antes de cerrar el periodo.`, "err"); return; }
+  const hoy = new Date(), sug = hoy.toLocaleDateString("es-PE", {month: "long", year: "numeric"});
+  const periodo = prompt("Nombre del periodo que cierras:", sug.charAt(0).toUpperCase() + sug.slice(1));
+  if (!periodo) return;
+  if (!confirm(`Cerrar el periodo "${periodo}":\n\n• Base vigente: ${vig ? "H" + vig.id + " · " + N(vig.filas) + " filas" : "–"}\n• Cargas procesadas: ${proc.length} (${proc.map(c => c.proveedor).join(", ") || "ninguna"}) · ${N(proc.reduce((a, c) => a + c.filas, 0))} filas\n• Total: ${N(r.filas)} filas\n\nSe creará una nueva base histórica vigente con todo el consolidado. La base actual quedará Reemplazada y las cargas pasarán a Cerrado. ¿Continuar?`)) return;
+  try { const x = await api("/api/periodo/cerrar", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({periodo})});
+    msg(`Periodo "${periodo}" cerrado: nueva base vigente H${x.id} con ${N(x.filas)} filas (S/ ${S(x.total)}).`); refrescar(x.id);
+  } catch (e) { msg(e.message, "err"); }
+}
 async function refrescar(id) { await Promise.all([cargarResumen(), cargarCargas()]); if (id) verCarga(id); }
 
 $("#fCarga").onsubmit = async e => {
@@ -232,7 +249,8 @@ $("#fHist").onsubmit = async e => {
 $("#fFiltro").onchange = pintar; $("#fBuscar").oninput = pintar;
 nav("Cargas").then(y => {
   puedeEditar = !(y && y.solo_lectura);
-  if (y && y.es_admin) $("#secHist").style.display = "";
+  if (y && y.es_admin) { $("#secHist").style.display = ""; $("#bCerrar").style.display = ""; }
+  api("/api/operadores").then(ops => { $("#lOperadores").innerHTML = ops.map(o => `<option value="${esc(o)}">`).join(""); }).catch(() => {});
   refrescar();
 });
 </script>

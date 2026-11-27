@@ -20,6 +20,7 @@ const ACCIONES = [
   ['POST', /^\/api\/cargas\/\d+\/completar-cid$/, 'Completar datos de un CID'],
   ['POST', /^\/api\/cargas\/\d+\/confirmar$/, 'Procesar carga'],
   ['DELETE', /^\/api\/cargas\/\d+$/, 'Descartar carga'],
+  ['POST', /^\/api\/periodo\/cerrar$/, 'Cerrar periodo'],
   ['GET', /^\/api\/consolidado\/excel$/, 'Descargar consolidado'],
   ['GET', /^\/api\/cargas\/\d+\/excel$/, 'Descargar carga'],
   ['POST', /^\/api\/usuarios$/, 'Crear usuario'],

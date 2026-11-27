@@ -73,7 +73,7 @@ const SERIES = [
   {k: "historico", t: "Histórico vigente", c: "#2F6FB0"},
   {k: "incremental", t: "Cargas procesadas", c: "#B7791F"},
   {k: "preliminar", t: "Preliminar (aún no procesada)", c: "url(#trama)", ley: "repeating-linear-gradient(45deg,#B7791F 0 2px,#F3E2C2 2px 5px)"},
-  {k: "reemplazado", t: "Versión reemplazada", c: "#A7ADB8"},
+  {k: "reemplazado", t: "Reemplazada o cerrada", c: "#A7ADB8"},
 ];
 let D = null, medida = "filas";
 const fmtV = v => medida === "filas" ? N(v) : SOL(v);
@@ -194,12 +194,12 @@ function pintar() {
   // historial: cada versión del histórico y cada carga incremental, en orden de fecha
   const lotes = [], datos = {}, meta = {};
   D.cargas.forEach(c => { const k = (c.tipo === "historico" ? "H" : "#") + c.id; lotes.push(k);
-    const serie = c.estado === "reemplazado" ? "reemplazado" : c.tipo === "historico" ? "historico" : c.estado === "procesado" ? "incremental" : "preliminar";
+    const serie = ["reemplazado", "cerrado"].includes(c.estado) ? "reemplazado" : c.tipo === "historico" ? "historico" : c.estado === "procesado" ? "incremental" : "preliminar";
     datos[k] = {[serie]: c[medida]};
-    meta[k] = `${c.tipo === "historico" ? "Histórico v" : "Carga #"}${c.id} · ${c.proveedor} · ${new Date(c.creado_en).toLocaleDateString("es-PE")}${c.estado === "reemplazado" ? " · reemplazada" : ""}`; });
+    meta[k] = `${c.tipo === "historico" ? "Histórico v" : "Carga #"}${c.id} · ${c.proveedor} · ${new Date(c.creado_en).toLocaleDateString("es-PE")}${c.estado === "reemplazado" ? " · reemplazada" : c.estado === "cerrado" ? " · cerrada" : ""}`; });
   const k2 = ["historico", "incremental", "preliminar", "reemplazado"].filter(k => lotes.some(l => datos[l][k]));
   leyenda("ley2", k2); barras("gCargas", lotes, datos, k2, {etiqueta: (c, largo) => largo ? meta[c] : c});
-  const EST = {preliminar: "Preliminar", procesado: "Procesado", vigente: "Vigente", reemplazado: "Reemplazado"};
+  const EST = {preliminar: "Preliminar", procesado: "Procesado", vigente: "Vigente", reemplazado: "Reemplazado", cerrado: "Cerrado"};
   document.getElementById("tCargas").innerHTML = `<thead><tr><th>Lote</th><th>Tipo</th><th>Archivo</th><th>Operador</th><th>Estado</th><th>Usuario</th><th>Fecha</th><th class="num">Filas</th><th class="num">Monto S/</th></tr></thead><tbody>` +
     D.cargas.map(c => `<tr><td>${c.tipo === "historico" ? "H" : "#"}${c.id}</td><td>${c.tipo === "historico" ? "Histórico" : "Incremental"}</td><td>${esc(c.archivo)}</td><td>${esc(c.proveedor)}</td>
       <td><span class="est ${c.estado}">${EST[c.estado] || c.estado}</span></td><td>${esc(c.creado_por) || "—"}</td>

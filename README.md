@@ -21,6 +21,11 @@ Stack: Node.js/Express + PostgreSQL, desplegable en Render.
 - **Actividad**: log de auditoría de ingresos, cargas, ediciones, confirmaciones, descargas y usuarios (sin contraseñas).
 - Usuario de emergencia (administrador) por variables `APP_USER` / `APP_PASSWORD`. `SESSION_SECRET` firma las sesiones.
 
+## Periodo
+- Durante el periodo se suben cargas de **varios operadores** (Claro con su formato EMITIDOS; el resto con la **plantilla estándar** descargable). Pueden convivir varias en Preliminar.
+- Cada carga **procesada** se agrega al final del consolidado vigente, en el orden en que se procesa.
+- **Cerrar periodo** (administrador): congela el consolidado (histórico vigente + cargas procesadas) como una **nueva base histórica vigente** "Cierre <periodo>". La base anterior queda Reemplazada y las cargas pasan a **Cerrado**. Requiere que no haya preliminares abiertos.
+
 ## Flujo
 1. **Histórico (versiones):** sección "Histórico" → subir el maestro Excel (hoja DATA TELECOM). Cada subida crea una versión **Vigente**; la anterior y las cargas procesadas sobre ella quedan **Reemplazadas** (se conservan para consulta y descarga).
 2. **Nueva carga:** subir el archivo EMITIDOS de Claro → se genera un **preliminar** (no toca el consolidado).

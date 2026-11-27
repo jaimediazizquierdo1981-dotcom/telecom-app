@@ -55,7 +55,7 @@ CREATE TABLE IF NOT EXISTS data_telecom (
 
 CREATE INDEX IF NOT EXISTS ix_dt_cid ON data_telecom (proveedor, cid_num, mes);
 CREATE INDEX IF NOT EXISTS ix_dt_carga ON data_telecom (carga_id);
-CREATE UNIQUE INDEX IF NOT EXISTS ux_dt_orden ON data_telecom (orden);
+-- (orden ya no es único: conviven varias versiones del histórico)
 
 -- Usuarios de la aplicación (la contraseña nunca se guarda: solo su huella PBKDF2 con sal)
 CREATE TABLE IF NOT EXISTS usuarios (
@@ -108,3 +108,9 @@ BEGIN
     UPDATE data_telecom SET carga_id = nid WHERE carga_id IS NULL;
   END IF;
 END $$;
+
+-- ===== Cierre de periodo (v3) =====
+-- estado 'cerrado': carga incremental procesada que quedó incluida en un cierre de periodo
+ALTER TABLE cargas ADD COLUMN IF NOT EXISTS periodo TEXT;
+ALTER TABLE cargas ADD COLUMN IF NOT EXISTS origen TEXT;          -- historico: excel | cierre
+ALTER TABLE cargas ADD COLUMN IF NOT EXISTS cerrado_en INTEGER;   -- id de la versión de cierre que la incluyó

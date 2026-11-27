@@ -1,4 +1,4 @@
-// Motor de reglas de carga Claro -> DATA TELECOM
+// Motor de reglas de carga de facturas de un operador (Claro, Fiberlux, …) -> DATA TELECOM
 // Reglas acordadas:
 //  1. Cada línea del archivo del proveedor = exactamente 1 fila en DATA TELECOM.
 //  2. Se cruza por el número del circuito (sin letras ni guion) contra el último mes con histórico de ese CID.
@@ -42,7 +42,7 @@ function periodo(l) {
  * @param history filas existentes de Claro en DATA TELECOM (histórico + cargas confirmadas)
  * @returns { rows, resumen }
  */
-function procesarClaro(lines, history) {
+function procesarFacturas(lines, history, operador = 'Claro') {
   // cid -> mes -> filas (en orden del consolidado)
   const hist = new Map();
   const add = r => {
@@ -104,7 +104,7 @@ function procesarClaro(lines, history) {
         const suc = String(l.sucursal || '').trim();
         producidas.push({
           ...base, local: suc, subcuenta: null, cid, pct1: 1, pct: 1,
-          servicio: /internet/i.test(l.descripcion) ? 'Internet' : 'Datos', proveedor: 'Claro', estado: 'Nuevo',
+          servicio: /internet/i.test(l.descripcion) ? 'Internet' : 'Datos', proveedor: operador, estado: 'Nuevo',
           observacion: obsP, razon_social: rz.razon_social, ceco: null, tipo: null, status: null, unidad: rz.unidad,
           nombre_tienda: suc, gasto: 'Internet', origen: 'nuevo',
           campos_cambiados: [...cambiados, ...(obsP ? ['observacion'] : [])],
@@ -151,4 +151,4 @@ function procesarClaro(lines, history) {
   return { rows, resumen };
 }
 
-module.exports = { procesarClaro };
+module.exports = { procesarFacturas, procesarClaro: (l, h) => procesarFacturas(l, h, 'Claro') };

@@ -146,6 +146,7 @@ async function cargarCargas() {
   const sel = c => `${actual && actual.carga.id === c.id ? "sel" : ""} ${c.estado === "reemplazado" ? "reemp" : ""}`;
   const fecha = d => new Date(d).toLocaleString("es-PE", {dateStyle: "short", timeStyle: "short"});
   const inc = rows.filter(c => c.tipo !== "historico"), his = rows.filter(c => c.tipo === "historico");
+  $("#secHist").style.display = ES_ADMIN && !his.some(c => c.estado === "vigente") ? "" : "none";
   $("#tCargas tbody").innerHTML = inc.map(c => `<tr onclick="verCarga(${c.id})" class="${sel(c)}">
     <td>${c.id}</td><td>${esc(c.proveedor)}</td><td>${esc(c.archivo)}</td><td><span class="est ${c.estado}">${ESTADO[c.estado] || c.estado}${c.estado === "cerrado" && c.cerrado_en ? " · H" + c.cerrado_en : ""}</span></td>
     <td class="num">${N(c.lineas)}</td><td class="num ${c.lineas === c.filas ? "ok" : "mal"}">${N(c.filas)}</td><td>${c.estado === "preliminar" ? "provisional" : `${c.desde ?? ""}–${c.hasta ?? ""}`}</td>
@@ -280,7 +281,7 @@ $("#fFiltro").onchange = pintar; $("#fBuscar").oninput = pintar;
 nav("Cargas").then(y => {
   puedeEditar = !(y && y.solo_lectura);
   ES_ADMIN = !!(y && y.es_admin);
-  if (ES_ADMIN) $("#secHist").style.display = "";
+  // la subida del maestro solo se muestra mientras no exista una base vigente (después la base se renueva con Cerrar periodo)
   try { const g = localStorage.getItem("data_telecom_mes"); if (g) MES = g; } catch (e) {}
   $("#mes").onchange = () => { if (!$("#mes").value) return; MES = $("#mes").value; actual = null; $("#detalle").style.display = "none"; msg(""); refrescar(); };
   api("/api/operadores").then(ops => { $("#selOperador").innerHTML = '<option value="">Selecciona el operador…</option>' + ops.map(o => `<option>${esc(o)}</option>`).join(""); }).catch(() => {});

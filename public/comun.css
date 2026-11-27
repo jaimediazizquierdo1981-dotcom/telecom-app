@@ -1,17 +1,17 @@
 :root{
   --bg:#f3f1ec; --ink:#1f2430; --muted:#6b7280; --line:#d9d4c9; --card:#fff;
-  --accent:#1F3864; --ok:#2e9e6a; --warn:#e5a12a; --bad:#d64545; --gris:#a7adb8;
+  --accent:#9A6516; --ok:#2e9e6a; --warn:#e5a12a; --bad:#d64545; --gris:#a7adb8;
 }
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 "Segoe UI",system-ui,-apple-system,Arial,sans-serif}
 nav.tabs{display:flex;align-items:center;gap:22px;padding:10px 24px;background:var(--accent);color:#fff;position:sticky;top:0;z-index:20}
 nav.tabs .brand{font-weight:700;letter-spacing:.2px}
 nav.tabs .tablist{display:flex;gap:2px;flex:1;flex-wrap:wrap}
-nav.tabs a{color:#cfd8ea;text-decoration:none;padding:6px 10px;border-radius:8px;font-size:14px;white-space:nowrap}
+nav.tabs a{color:#F6E7C8;text-decoration:none;padding:6px 10px;border-radius:8px;font-size:14px;white-space:nowrap}
 nav.tabs a.on{background:#fff;color:var(--accent);font-weight:700}
 nav.tabs a:hover:not(.on){background:rgba(255,255,255,.12);color:#fff}
 .chip-cfg{font-size:12px;background:#f6c344;color:#3b2c00;padding:3px 10px;border-radius:999px;font-weight:600;cursor:pointer;border:0}
-.chip-cfg.base{background:rgba(255,255,255,.15);color:#dfe6f3;font-weight:500;cursor:default}
+.chip-cfg.base{background:rgba(255,255,255,.15);color:#F6E7C8;font-weight:500;cursor:default}
 main{padding:18px 24px 40px;max-width:1500px;margin:0 auto}
 h1{font-size:20px;margin:0 0 2px} .sub{color:var(--muted);font-size:12.5px;margin-bottom:14px}
 .card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px 20px;margin-top:16px}
@@ -20,16 +20,16 @@ h1{font-size:20px;margin:0 0 2px} .sub{color:var(--muted);font-size:12.5px;margi
 .est.cubierto{background:#e3f4ec;color:#1d7a50}.est.parcial{background:#fdf1d9;color:#8a5a00}
 .est.no_cubierto{background:#fbe3e3;color:#a52f2f}.est.excluido{background:#eceef2;color:#6b7280}
 .est.on_hold{background:#e4e6ea;color:#4b5160}
-nav.tabs a.salir{color:#cfd8ea;font-size:13px;border:1px solid rgba(255,255,255,.3);padding:4px 12px}
+nav.tabs a.salir{color:#F6E7C8;font-size:13px;border:1px solid rgba(255,255,255,.3);padding:4px 12px}
 nav.tabs a.salir:hover{background:rgba(255,255,255,.12);color:#fff}
-nav.tabs .quien{color:#cfd8ea;font-size:12.5px;white-space:nowrap}
-nav.tabs .quien a{color:#9fb4d9;text-decoration:underline;padding:0;border:0;background:none;font-size:12px}
+nav.tabs .quien{color:#F6E7C8;font-size:12.5px;white-space:nowrap}
+nav.tabs .quien a{color:#FBE3B0;text-decoration:underline;padding:0;border:0;background:none;font-size:12px}
 nav.tabs .chip-lectura{background:#fff4d6;color:#8a5a00;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:600;white-space:nowrap}
 /* ---- DATA TELECOM */
 .btn{font:inherit;font-size:12.5px;border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:9px;padding:7px 12px;cursor:pointer;text-decoration:none;display:inline-block;white-space:nowrap}
 .btn:hover{background:#f6f3ee}
 .btn.pri{background:var(--accent);color:#fff;border-color:var(--accent)}
-.btn.pri:hover{background:#2a4a80}
+.btn.pri:hover{background:#7f5210}
 .btn.peligro{color:var(--bad);border-color:#efc0c0}
 .btn:disabled{opacity:.55;cursor:default}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-top:12px}
@@ -45,7 +45,7 @@ table.t td.num,table.t th.num{text-align:right;font-variant-numeric:tabular-nums
 td input{font:inherit;font-size:12px;width:100%;min-width:90px;border:1px solid var(--line);border-radius:6px;padding:3px 6px;background:#fff}
 .est.preliminar{background:#fdf1d9;color:#8a5a00}.est.confirmada{background:#e3f4ec;color:#1d7a50}
 .aviso{padding:10px 14px;border-radius:10px;margin-top:14px;display:none;font-size:13px}
-.aviso.err{background:#fbe3e3;color:#a52f2f;display:block}.aviso.inf{background:#e8eef8;color:#1f3864;display:block}
+.aviso.err{background:#fbe3e3;color:#a52f2f;display:block}.aviso.inf{background:#FBF0DC;color:#9a6516;display:block}
 .leyenda span{display:inline-block;padding:2px 9px;border-radius:6px;margin-left:6px;font-size:12px}
 .fila{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 input[type=file]{font:inherit;font-size:13px}

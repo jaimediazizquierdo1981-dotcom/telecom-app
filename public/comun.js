@@ -38,7 +38,7 @@ function nav(activa) {
         <p style="margin:8px 0 4px">Por seguridad, la aplicación se cerrará en <b id="idleSeg"></b> segundos por inactividad.</p>
         <p style="margin:4px 0;color:#6b7280;font-size:13px">Las cargas preliminares y lo que ya editaste quedan guardados.</p>
         <div style="display:flex;justify-content:flex-end;margin-top:14px">
-          <button id="idleSeguir" style="font:inherit;border:0;background:#1f3864;color:#fff;border-radius:9px;padding:8px 14px;cursor:pointer">Seguir trabajando</button></div></div>`;
+          <button id="idleSeguir" style="font:inherit;border:0;background:#9a6516;color:#fff;border-radius:9px;padding:8px 14px;cursor:pointer">Seguir trabajando</button></div></div>`;
       document.body.appendChild(caja);
       caja.querySelector("#idleSeguir").onclick = () => { marcar(); quitar(); fetch("/api/yo").catch(() => {}); };
     }

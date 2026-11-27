@@ -2,22 +2,22 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<link rel="icon" type="image/svg+xml" href="/favicon.svg?v=3">
-<link rel="icon" type="image/png" href="/favicon.png?v=3">
-<link rel="apple-touch-icon" href="/favicon.png?v=3">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg?v=4">
+<link rel="icon" type="image/png" href="/favicon.png?v=4">
+<link rel="apple-touch-icon" href="/favicon.png?v=4">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cambiar contraseña · DATA TELECOM NGR</title>
 <style>
   *{box-sizing:border-box}
   body{margin:0;min-height:100vh;display:grid;grid-template-columns:1.1fr 1fr;font:14px/1.5 "Inter","Segoe UI",system-ui,-apple-system,Arial,sans-serif;color:#0f172a;background:#f8fafc}
-  .lado{position:relative;overflow:hidden;background:radial-gradient(1200px 600px at -10% -10%,#3b5fa8 0%,transparent 60%),radial-gradient(900px 500px at 110% 110%,#f59e0b33 0%,transparent 60%),linear-gradient(150deg,#0f1f3d,#1F3864 55%,#25467d);color:#fff;padding:56px 64px;display:flex;flex-direction:column;justify-content:space-between}
+  .lado{position:relative;overflow:hidden;background:radial-gradient(1200px 600px at -10% -10%,#C68A2E 0%,transparent 60%),radial-gradient(900px 500px at 110% 110%,#f59e0b33 0%,transparent 60%),linear-gradient(150deg,#4A2F08,#9A6516 55%,#A86F1C);color:#fff;padding:56px 64px;display:flex;flex-direction:column;justify-content:space-between}
   .lado:before{content:"";position:absolute;inset:0;background-image:linear-gradient(rgba(255,255,255,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.05) 1px,transparent 1px);background-size:36px 36px;mask-image:linear-gradient(180deg,#000,transparent 85%)}
   .marca{display:flex;align-items:center;gap:12px;position:relative;font-weight:700;letter-spacing:.2px}
   .marca img{width:40px;height:40px;border-radius:10px;box-shadow:0 6px 18px rgba(0,0,0,.25)}
   .lado h1{position:relative;font-size:38px;line-height:1.15;margin:0 0 14px;font-weight:800;letter-spacing:-.5px;max-width:520px}
-  .lado p{position:relative;color:#c7d2fe;max-width:460px;margin:0;font-size:15px}
+  .lado p{position:relative;color:#F5E3BF;max-width:460px;margin:0;font-size:15px}
   .chips{position:relative;display:flex;gap:8px;flex-wrap:wrap;margin-top:26px}
-  .chips span{border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.08);backdrop-filter:blur(6px);padding:6px 12px;border-radius:999px;font-size:12.5px;color:#e0e7ff}
+  .chips span{border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.08);backdrop-filter:blur(6px);padding:6px 12px;border-radius:999px;font-size:12.5px;color:#FDF3DC}
   .copy{position:relative;color:#94a3b8;font-size:12px}
   .form{display:grid;place-items:center;padding:40px 24px}
   form{width:min(390px,100%)}
@@ -27,15 +27,15 @@
   .campo{position:relative}
   .campo svg{position:absolute;left:12px;top:50%;transform:translateY(-50%);width:17px;height:17px;stroke:#94a3b8;fill:none;stroke-width:2}
   input{font:inherit;width:100%;border:1px solid #e2e8f0;border-radius:11px;padding:12px 12px 12px 40px;background:#fff;transition:border-color .15s,box-shadow .15s}
-  input:focus{outline:none;border-color:#6366f1;box-shadow:0 0 0 4px rgba(99,102,241,.15)}
+  input:focus{outline:none;border-color:#B7791F;box-shadow:0 0 0 4px rgba(183,121,31,.15)}
   .ver{position:absolute;right:8px;top:50%;transform:translateY(-50%);border:0;background:none;color:#64748b;cursor:pointer;font-size:12px;font-weight:600;padding:6px}
   .cap{display:flex;gap:8px;align-items:center}
   .cap img{border-radius:11px;border:1px solid #e2e8f0;height:56px;width:180px;background:#fff}
   .cap button{border:1px solid #e2e8f0;background:#fff;border-radius:11px;height:56px;width:52px;cursor:pointer;font-size:20px;color:#475569;transition:transform .3s}
   .cap button:hover{transform:rotate(180deg)}
   #c{padding-left:14px;letter-spacing:4px;text-transform:uppercase;margin-top:10px}
-  .entrar{margin-top:22px;width:100%;font:inherit;font-weight:700;border:0;border-radius:11px;padding:13px;color:#fff;cursor:pointer;background:linear-gradient(135deg,#1F3864,#3b5fa8);box-shadow:0 10px 24px rgba(31,56,100,.28);transition:transform .1s,box-shadow .2s}
-  .entrar:hover{box-shadow:0 14px 30px rgba(31,56,100,.36)}
+  .entrar{margin-top:22px;width:100%;font:inherit;font-weight:700;border:0;border-radius:11px;padding:13px;color:#fff;cursor:pointer;background:linear-gradient(135deg,#9A6516,#C68A2E);box-shadow:0 10px 24px rgba(154,101,22,.28);transition:transform .1s,box-shadow .2s}
+  .entrar:hover{box-shadow:0 14px 30px rgba(154,101,22,.36)}
   .entrar:active{transform:translateY(1px)}
   .entrar:disabled{opacity:.65;cursor:wait}
   .err{color:#dc2626;font-size:13px;margin-top:12px;min-height:20px}
@@ -45,7 +45,7 @@
 </head>
 <body>
 <section class="lado">
-  <div class="marca"><img src="/favicon.svg?v=3" alt="">Tecnología y Transformación · NGR</div>
+  <div class="marca"><img src="/favicon.svg?v=4" alt="">Tecnología y Transformación · NGR</div>
   <div>
     <h1>DATA TELECOM</h1>
     <p>Carga de facturas de telecomunicaciones al consolidado: cruce por circuito, preliminar con validación y control de pendientes antes de confirmar.</p>

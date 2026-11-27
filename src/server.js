@@ -76,13 +76,11 @@ async function estadoMes(mes) {
   const cierre = (await query(`SELECT c.id, c.confirmado_en, c.lineas FROM cargas c WHERE c.tipo='historico' AND c.origen='cierre' AND c.periodo=$1 ORDER BY id DESC LIMIT 1`, [mes])).rows[0];
   const { rows: [x] } = await query(`SELECT (SELECT min(periodo) FROM cargas WHERE tipo='incremental' AND estado IN ('preliminar','procesado')) abierto,
       (SELECT max(periodo) FROM cargas WHERE tipo='historico' AND origen='cierre') ultimo_cerrado`);
-  let estado;
-  if (cierre) estado = 'cerrado';
-  else if (x.abierto && x.abierto !== mes) estado = mes > x.abierto ? 'bloqueado' : 'anterior';
-  else if (!x.abierto && x.ultimo_cerrado && mes <= x.ultimo_cerrado) estado = 'anterior';
-  else estado = 'abierto';
+  // todos los meses admiten cargas y cambios (también los ya cerrados); "cerrado" solo indica que tiene un cierre
+  const pend = (await query(`SELECT count(*)::int n FROM cargas WHERE tipo='incremental' AND estado='procesado' AND periodo=$1`, [mes])).rows[0].n;
+  const estado = cierre ? 'cerrado' : 'abierto';
   return { mes, nombre: nombreMes(mes), estado, abierto: x.abierto, abierto_nombre: x.abierto ? nombreMes(x.abierto) : null,
-    ultimo_cerrado: x.ultimo_cerrado, cierre: cierre ? { id: cierre.id, fecha: cierre.confirmado_en, filas: cierre.lineas } : null };
+    ultimo_cerrado: x.ultimo_cerrado, procesadas_sin_cerrar: pend, cierre: cierre ? { id: cierre.id, fecha: cierre.confirmado_en, filas: cierre.lineas } : null };
 }
 
 app.get('/api/periodo', wrap(async (req, res) => {
@@ -123,7 +121,11 @@ app.get('/api/cargas', wrap(async (req, res) => {
   const { rows } = await query(`SELECT c.id, c.tipo, c.reemplazado_en, c.periodo, c.origen, c.cerrado_en, c.proveedor, c.archivo, c.estado, c.lineas,
       CASE WHEN c.tipo='historico' THEN (SELECT json_agg(o ORDER BY o.filas DESC) FROM (
         SELECT coalesce(nullif(initcap(lower(trim(x.proveedor))),''),'(sin operador)') AS op, count(*)::int filas, round(sum(coalesce(x.costo_soles,0)),2)::float soles
-        FROM data_telecom x WHERE x.carga_id=c.id GROUP BY 1) o) END AS operadores, c.total_archivo, c.creado_por, c.creado_en, c.confirmado_en,
+        FROM data_telecom x WHERE x.carga_id=c.id GROUP BY 1) o) END AS operadores,
+      CASE WHEN c.tipo='historico' AND c.estado='vigente' THEN (SELECT json_agg(o ORDER BY o.filas DESC) FROM (
+        SELECT coalesce(nullif(initcap(lower(trim(x.proveedor))),''),'(sin operador)') AS op, count(*)::int filas, round(sum(coalesce(x.costo_soles,0)),2)::float soles,
+          string_agg(DISTINCT y.periodo, ',') AS meses
+        FROM data_telecom x JOIN cargas y ON y.id=x.carga_id WHERE y.tipo='incremental' AND y.estado='procesado' GROUP BY 1) o) END AS incrementos, c.total_archivo, c.creado_por, c.creado_en, c.confirmado_en,
       count(d.id)::int filas, min(d.orden)::int desde, max(d.orden)::int hasta,
       count(d.id) FILTER (WHERE c.tipo = 'incremental' AND c.estado IN ('preliminar','procesado') AND (d.ceco IS NULL OR d.subcuenta IS NULL OR d.tipo IS NULL OR d.status IS NULL))::int pendientes
     FROM cargas c LEFT JOIN data_telecom d ON d.carga_id = c.id
@@ -139,9 +141,7 @@ app.post('/api/cargas', upload.single('archivo'), wrap(async (req, res) => {
   const mes = req.body.mes;
   if (!mesValido(mes)) throw new Error('Selecciona el mes de trabajo');
   const em = await estadoMes(mes);
-  if (em.estado === 'cerrado') throw new Error(`${em.nombre} ya está cerrado.`);
-  if (em.estado === 'bloqueado') throw new Error(`${em.abierto_nombre} sigue abierto: ciérralo antes de cargar ${em.nombre}.`);
-  if (em.estado === 'anterior') throw new Error(`${em.nombre} es anterior al periodo en curso; no admite cargas nuevas.`);
+
   const lines = await parseFacturas(req.file.buffer);
   if (!lines.length) throw new Error('El archivo no trae líneas');
   // histórico del mismo operador (base vigente + cargas procesadas)
@@ -224,7 +224,7 @@ app.post('/api/periodo/cerrar', auth.soloAdmin, wrap(async (req, res) => {
   const mes = req.body.mes;
   if (!mesValido(mes)) throw new Error('Selecciona el mes a cerrar');
   const em = await estadoMes(mes);
-  if (em.estado !== 'abierto') throw new Error(em.estado === 'cerrado' ? `${em.nombre} ya está cerrado.` : `No se puede cerrar ${em.nombre}: el periodo en curso es ${em.abierto_nombre || '—'}.`);
+  if (em.estado === 'cerrado' && !em.procesadas_sin_cerrar) throw new Error(`${em.nombre} ya está cerrado y no tiene cargas nuevas procesadas.`);
   const periodo = em.nombre;
   const pend = await query(`SELECT id, proveedor FROM cargas WHERE estado='preliminar'`);
   if (pend.rowCount) throw new Error(`Hay ${pend.rowCount} carga(s) preliminar(es) (${pend.rows.map(r => '#' + r.id + ' ' + r.proveedor).join(', ')}). Procésalas o descártalas antes de cerrar el periodo.`);

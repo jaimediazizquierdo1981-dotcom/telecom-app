@@ -44,7 +44,7 @@
     <h2>Nueva carga</h2>
     <div class="sub">Sube el archivo de facturas de un operador: el formato EMITIDOS de Claro o la <a href="/api/plantilla">plantilla estándar</a> para los demás. Puedes tener varias cargas preliminares a la vez, de distintos operadores.</div>
     <form id="fCarga" class="fila">
-      <input name="proveedor" list="lOperadores" placeholder="Operador (ej. Claro)" value="Claro" required style="width:200px"><datalist id="lOperadores"></datalist>
+      <select name="proveedor" id="selOperador" required style="min-width:200px"><option value="">Selecciona el operador…</option></select>
       <input type="file" name="archivo" accept=".xlsx" required>
       <button class="btn pri" type="submit">Procesar preliminar</button>
     </form>
@@ -79,9 +79,9 @@
 
   <section class="card">
     <h2>Bases históricas (maestro)</h2>
-    <div class="sub">Versiones del maestro DATA TELECOM. Solo una está Vigente; las anteriores quedan como Reemplazadas para consulta y descarga. En la vigente, <b>Operadores</b> muestra lo que suma cada carga procesada (haz clic para expandir o contraer).</div>
+    <div class="sub">Versiones del maestro DATA TELECOM. Solo una está Vigente; las anteriores quedan como Reemplazadas para consulta y descarga. En la vigente, <b>Operadores cargados</b> se va llenando con cada carga procesada (haz clic para expandir o contraer).</div>
     <div class="scroll" style="max-height:28vh;margin-top:10px"><table class="t" id="tHist"><thead><tr>
-      <th>Versión</th><th>Archivo</th><th>Estado</th><th class="num">Filas</th><th>Rango</th><th class="num">Suma facturas</th><th>Operadores</th><th>Subida por</th><th>Fecha</th></tr></thead><tbody></tbody></table></div>
+      <th>Versión</th><th>Archivo</th><th>Estado</th><th class="num">Filas</th><th>Rango</th><th class="num">Suma facturas</th><th>Operadores cargados</th><th>Subida por</th><th>Fecha</th></tr></thead><tbody></tbody></table></div>
     <div id="secHist" class="soloedita" style="display:none;margin-top:14px;border-top:1px solid #f0ece4;padding-top:12px">
       <div class="sub">Subir una nueva versión del maestro (solo administrador). Pasa a ser la base vigente; la versión actual y las cargas procesadas sobre ella quedan como <b>Reemplazadas</b>.</div>
       <form id="fHist" class="fila">
@@ -152,19 +152,16 @@ async function cargarCargas() {
     <td class="num">S/ ${S(c.total_archivo)}</td><td class="num ${c.pendientes ? "mal" : ""}">${c.pendientes || "–"}</td><td>${esc(c.creado_por) || "—"}</td>
     <td>${fecha(c.creado_en)}</td><td>${c.estado === "preliminar" && puedeEditar ? `<button class="btn pri" onclick="event.stopPropagation(); verCarga(${c.id})">Revisar y procesar →</button>` : ""}</td></tr>`).join("")
     || `<tr><td colspan="12" style="color:var(--muted)">Sin cargas en ${PER ? PER.nombre : "este mes"}.</td></tr>`;
-  $("#tHist tbody").innerHTML = his.map(c => { const ops = c.operadores || [], inc = c.incrementos || [];
-    const vig = c.estado === "vigente", m = {};
-    ops.forEach(o => m[o.op] = {op: o.op, bf: o.filas, bs: o.soles, if: 0, is: 0, meses: ""});
-    if (vig) inc.forEach(o => { const x = m[o.op] = m[o.op] || {op: o.op, bf: 0, bs: 0, if: 0, is: 0}; x.if = o.filas; x.is = o.soles; x.meses = o.meses || ""; });
-    const lista = Object.values(m).sort((a, b) => (b.bf + b.if) - (a.bf + a.if)), conInc = lista.filter(x => x.if);
-    const resumen = `${lista.length} operador${lista.length === 1 ? "" : "es"}` + (vig ? (conInc.length ? ` · <b>+${N(conInc.reduce((a, x) => a + x.if, 0))}</b> filas de ${conInc.map(x => esc(x.op)).join(", ")}` : " · sin cargas procesadas") : "");
-    const tabla = vig
-      ? `<table><tr><th>Operador</th><th class="num">Base</th><th class="num">+ Cargado</th><th class="num">= Filas</th><th class="num">Suma S/</th><th>Meses</th></tr>${lista.map(x => `<tr${x.if ? ' style="background:#FFF2CC"' : ""}><td>${esc(x.op)}</td><td class="num">${N(x.bf)}</td><td class="num">${x.if ? "+" + N(x.if) : "–"}</td><td class="num"><b>${N(x.bf + x.if)}</b></td><td class="num">${S(x.bs + x.is)}</td><td>${esc((x.meses || "").split(",").filter(Boolean).map(nombreMes).join(", "))}</td></tr>`).join("")}</table>`
-      : `<table><tr><th>Operador</th><th class="num">Filas</th><th class="num">Suma S/</th></tr>${lista.map(x => `<tr><td>${esc(x.op)}</td><td class="num">${N(x.bf)}</td><td class="num">${S(x.bs)}</td></tr>`).join("")}</table>`;
+  $("#tHist tbody").innerHTML = his.map(c => {
+    // solo los operadores que se van cargando sobre la base vigente (vacío hasta la primera carga procesada)
+    const vig = c.estado === "vigente", lista = vig ? (c.incrementos || []) : [];
+    const totInc = lista.reduce((a, x) => a + x.filas, 0), conInc = lista;
+    const resumen = `${lista.map(x => esc(x.op)).join(", ")} · <b>+${N(totInc)}</b> filas`;
+    const tabla = `<table><tr><th>Operador</th><th class="num">Filas cargadas</th><th class="num">Suma S/</th><th>Meses</th></tr>${lista.map(x => `<tr><td>${esc(x.op)}</td><td class="num">+${N(x.filas)}</td><td class="num">${S(x.soles)}</td><td>${esc((x.meses || "").split(",").filter(Boolean).map(nombreMes).join(", "))}</td></tr>`).join("")}</table>`;
     return `<tr onclick="verCarga(${c.id})" class="${sel(c)}">
     <td>H${c.id}</td><td>${esc(c.archivo)}${c.origen === "cierre" ? ' <span class="tipo incremental">Cierre de periodo</span>' : ""}</td><td><span class="est ${c.estado}">${ESTADO[c.estado] || c.estado}</span></td>
-    <td class="num">${N(c.filas)}${vig && conInc.length ? `<div style="font-size:11.5px;color:#9a6516">+${N(conInc.reduce((a, x) => a + x.if, 0))} cargadas</div>` : ""}</td><td>${c.desde ?? ""}–${c.hasta ?? ""}</td><td class="num">S/ ${S(c.total_archivo)}</td>
-    <td onclick="event.stopPropagation()">${lista.length ? `<details class="ops" data-id="${c.id}"${ABIERTOS.has(c.id) ? " open" : ""} ontoggle="this.open ? ABIERTOS.add(${c.id}) : ABIERTOS.delete(${c.id})"><summary>${resumen}</summary>${tabla}</details>` : "—"}</td>
+    <td class="num">${N(c.filas)}${vig && conInc.length ? `<div style="font-size:11.5px;color:#9a6516">+${N(totInc)} cargadas</div>` : ""}</td><td>${c.desde ?? ""}–${c.hasta ?? ""}</td><td class="num">S/ ${S(c.total_archivo)}</td>
+    <td onclick="event.stopPropagation()">${lista.length ? `<details class="ops" data-id="${c.id}"${ABIERTOS.has(c.id) ? " open" : ""} ontoggle="this.open ? ABIERTOS.add(${c.id}) : ABIERTOS.delete(${c.id})"><summary>${resumen}</summary>${tabla}</details>` : ""}</td>
     <td>${esc(c.creado_por) || "—"}</td><td>${fecha(c.creado_en)}</td></tr>`; }).join("") || '<tr><td colspan="9" style="color:var(--muted)">Aún no se ha subido el maestro.</td></tr>';
 }
 
@@ -286,7 +283,7 @@ nav("Cargas").then(y => {
   if (ES_ADMIN) $("#secHist").style.display = "";
   try { const g = localStorage.getItem("data_telecom_mes"); if (g) MES = g; } catch (e) {}
   $("#mes").onchange = () => { if (!$("#mes").value) return; MES = $("#mes").value; actual = null; $("#detalle").style.display = "none"; msg(""); refrescar(); };
-  api("/api/operadores").then(ops => { $("#lOperadores").innerHTML = ops.map(o => `<option value="${esc(o)}">`).join(""); }).catch(() => {});
+  api("/api/operadores").then(ops => { $("#selOperador").innerHTML = '<option value="">Selecciona el operador…</option>' + ops.map(o => `<option>${esc(o)}</option>`).join(""); }).catch(() => {});
   refrescar();
 });
 </script>

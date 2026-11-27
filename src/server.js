@@ -252,9 +252,10 @@ app.post('/api/periodo/cerrar', auth.soloAdmin, wrap(async (req, res) => {
   } catch (e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
 }));
 
+// Operadores que existen en la base (todas las versiones y cargas), con su escritura más usada
 app.get('/api/operadores', wrap(async (req, res) => {
-  const r = await query(`SELECT initcap(lower(trim(proveedor))) AS op, count(*)::int n FROM data_telecom
-      WHERE carga_id IN ${ACTIVAS} AND coalesce(trim(proveedor),'') <> '' GROUP BY 1 ORDER BY 2 DESC`);
+  const r = await query(`SELECT mode() WITHIN GROUP (ORDER BY trim(proveedor)) AS op FROM data_telecom
+      WHERE coalesce(trim(proveedor),'') <> '' AND lower(trim(proveedor)) <> 'varios' GROUP BY lower(trim(proveedor)) ORDER BY 1`);
   res.json(r.rows.map(x => x.op));
 }));
 

@@ -125,3 +125,6 @@ UPDATE cargas SET periodo = split_part(periodo, ' ', 2) || '-' || lpad((array_po
   WHERE tipo = 'historico' AND origen = 'cierre' AND periodo ~* '^[a-záéíóú]+ \d{4}$'
     AND array_position(ARRAY['enero','febrero','marzo','abril','mayo','junio','julio','agosto','setiembre','octubre','noviembre','diciembre'],
         replace(lower(split_part(periodo, ' ', 1)), 'septiembre', 'setiembre')) IS NOT NULL;
+-- bases históricas subidas desde Excel: pertenecen al mes en que se subieron
+UPDATE cargas SET periodo = to_char(creado_en AT TIME ZONE 'America/Lima', 'YYYY-MM')
+  WHERE tipo = 'historico' AND coalesce(origen, 'excel') <> 'cierre' AND (periodo IS NULL OR periodo !~ '^\d{4}-\d{2}$');

@@ -56,9 +56,10 @@ app.post('/api/historico', auth.soloAdmin, upload.single('archivo'), wrap(async 
   try {
     await client.query('BEGIN');
     const prev = await client.query(`UPDATE cargas SET estado='reemplazado', reemplazado_en=now() WHERE estado IN ('vigente','procesado') RETURNING id, tipo`);
-    const c = await client.query(`INSERT INTO cargas (tipo, proveedor, archivo, estado, lineas, total_archivo, resumen, creado_por, confirmado_en)
-        VALUES ('historico','Varios',$1,'vigente',$2,$3,$4,$5,now()) RETURNING id`,
-      [req.file.originalname, rows.length, total, { operadores: ops, reemplazo: prev.rows.map(r => r.id) }, req.quien?.usuario || null]);
+    const mesH = mesValido(req.body.mes) ? req.body.mes : new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 7);
+    const c = await client.query(`INSERT INTO cargas (tipo, proveedor, archivo, estado, lineas, total_archivo, resumen, creado_por, confirmado_en, periodo, origen)
+        VALUES ('historico','Varios',$1,'vigente',$2,$3,$4,$5,now(),$6,'excel') RETURNING id`,
+      [req.file.originalname, rows.length, total, { operadores: ops, reemplazo: prev.rows.map(r => r.id) }, req.quien?.usuario || null, mesH]);
     await insertRows(client, rows.map(r => ({ ...r, carga_id: c.rows[0].id })));
     await client.query('COMMIT');
     res.locals.audit = { archivo: req.file.originalname, operador, filas: rows.length, total, carga_id: c.rows[0].id,
@@ -129,7 +130,7 @@ app.get('/api/cargas', wrap(async (req, res) => {
       count(d.id)::int filas, min(d.orden)::int desde, max(d.orden)::int hasta,
       count(d.id) FILTER (WHERE c.tipo = 'incremental' AND c.estado IN ('preliminar','procesado') AND (d.ceco IS NULL OR d.subcuenta IS NULL OR d.tipo IS NULL OR d.status IS NULL))::int pendientes
     FROM cargas c LEFT JOIN data_telecom d ON d.carga_id = c.id
-    WHERE c.tipo = 'historico' OR $1::text IS NULL OR c.periodo = $1
+    WHERE $1::text IS NULL OR c.periodo = $1
     GROUP BY c.id ORDER BY c.id DESC`, [mesValido(req.query.mes) ? req.query.mes : null]);
   res.json(rows);
 }));

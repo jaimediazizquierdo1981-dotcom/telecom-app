@@ -78,8 +78,8 @@
   </section>
 
   <section class="card">
-    <h2>Bases históricas (maestro)</h2>
-    <div class="sub">Versiones del maestro DATA TELECOM. Solo una está Vigente; las anteriores quedan como Reemplazadas para consulta y descarga. En la vigente, <b>Operadores cargados</b> se va llenando con cada carga procesada (haz clic para expandir o contraer).</div>
+    <h2 id="tituloHist">Bases históricas (maestro)</h2>
+    <div class="sub">Versiones del maestro creadas en el mes seleccionado (subidas o generadas al cerrar el periodo). Solo una está Vigente; las anteriores quedan como Reemplazadas. En la vigente, <b>Operadores cargados</b> se va llenando con cada carga procesada.</div>
     <div class="scroll" style="max-height:28vh;margin-top:10px"><table class="t" id="tHist"><thead><tr>
       <th>Versión</th><th>Archivo</th><th>Estado</th><th class="num">Filas</th><th>Rango</th><th class="num">Suma facturas</th><th>Operadores cargados</th><th>Subida por</th><th>Fecha</th></tr></thead><tbody></tbody></table></div>
     <div id="secHist" class="soloedita" style="display:none;margin-top:14px;border-top:1px solid #f0ece4;padding-top:12px">
@@ -146,7 +146,8 @@ async function cargarCargas() {
   const sel = c => `${actual && actual.carga.id === c.id ? "sel" : ""} ${c.estado === "reemplazado" ? "reemp" : ""}`;
   const fecha = d => new Date(d).toLocaleString("es-PE", {dateStyle: "short", timeStyle: "short"});
   const inc = rows.filter(c => c.tipo !== "historico"), his = rows.filter(c => c.tipo === "historico");
-  $("#secHist").style.display = ES_ADMIN && !his.some(c => c.estado === "vigente") ? "" : "none";
+  $("#secHist").style.display = ES_ADMIN && !PER?.base ? "" : "none";
+  $("#tituloHist").textContent = `Bases históricas (maestro) · ${PER ? PER.nombre : ""}`;
   $("#tCargas tbody").innerHTML = inc.map(c => `<tr onclick="verCarga(${c.id})" class="${sel(c)}">
     <td>${c.id}</td><td>${esc(c.proveedor)}</td><td>${esc(c.archivo)}</td><td><span class="est ${c.estado}">${ESTADO[c.estado] || c.estado}${c.estado === "cerrado" && c.cerrado_en ? " · H" + c.cerrado_en : ""}</span></td>
     <td class="num">${N(c.lineas)}</td><td class="num ${c.lineas === c.filas ? "ok" : "mal"}">${N(c.filas)}</td><td>${c.estado === "preliminar" ? "provisional" : `${c.desde ?? ""}–${c.hasta ?? ""}`}</td>
@@ -163,7 +164,7 @@ async function cargarCargas() {
     <td>H${c.id}</td><td>${esc(c.archivo)}${c.origen === "cierre" ? ' <span class="tipo incremental">Cierre de periodo</span>' : ""}</td><td><span class="est ${c.estado}">${ESTADO[c.estado] || c.estado}</span></td>
     <td class="num">${N(c.filas)}${vig && conInc.length ? `<div style="font-size:11.5px;color:#9a6516">+${N(totInc)} cargadas</div>` : ""}</td><td>${c.desde ?? ""}–${c.hasta ?? ""}</td><td class="num">S/ ${S(c.total_archivo)}</td>
     <td onclick="event.stopPropagation()">${lista.length ? `<details class="ops" data-id="${c.id}"${ABIERTOS.has(c.id) ? " open" : ""} ontoggle="this.open ? ABIERTOS.add(${c.id}) : ABIERTOS.delete(${c.id})"><summary>${resumen}</summary>${tabla}</details>` : ""}</td>
-    <td>${esc(c.creado_por) || "—"}</td><td>${fecha(c.creado_en)}</td></tr>`; }).join("") || '<tr><td colspan="9" style="color:var(--muted)">Aún no se ha subido el maestro.</td></tr>';
+    <td>${esc(c.creado_por) || "—"}</td><td>${fecha(c.creado_en)}</td></tr>`; }).join("") || `<tr><td colspan="9" style="color:var(--muted)">Sin bases históricas en ${PER ? PER.nombre : "este mes"}.${PER && PER.base ? ` La base vigente es H${PER.base.id} (${N(PER.base.filas)} filas).` : ""}</td></tr>`;
 }
 
 async function verCarga(id) {
@@ -273,7 +274,7 @@ $("#fHist").onsubmit = async e => {
   e.preventDefault();
   if (!confirm("Se creará una nueva versión vigente del histórico.\nLa versión actual y las cargas procesadas sobre ella quedarán como Reemplazadas (se conservan para consulta).\n¿Continuar?")) return;
   const b = e.target.querySelector("button"); b.disabled = true; msg("Cargando histórico… puede tardar un minuto.");
-  try { const r = await api("/api/historico", {method: "POST", body: new FormData(e.target)});
+  try { const fdh = new FormData(e.target); fdh.append("mes", MES); const r = await api("/api/historico", {method: "POST", body: fdh});
     msg(`Nueva versión #${r.id} del histórico vigente: ${N(r.filas)} filas, última fila ${r.ultima_fila}.${r.reemplazadas ? ` ${r.reemplazadas} versión/carga anterior quedó como Reemplazada.` : ""}`); e.target.reset(); refrescar(r.id); }
   catch (err) { msg(err.message, "err"); } finally { b.disabled = false; }
 };

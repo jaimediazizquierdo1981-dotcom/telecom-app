@@ -114,3 +114,14 @@ END $$;
 ALTER TABLE cargas ADD COLUMN IF NOT EXISTS periodo TEXT;
 ALTER TABLE cargas ADD COLUMN IF NOT EXISTS origen TEXT;          -- historico: excel | cierre
 ALTER TABLE cargas ADD COLUMN IF NOT EXISTS cerrado_en INTEGER;   -- id de la versión de cierre que la incluyó
+
+-- ===== Mes de trabajo (v4) =====
+-- cargas.periodo = 'YYYY-MM' (mes de trabajo). Las cargas incrementales sin mes toman el de su creación.
+UPDATE cargas SET periodo = to_char(creado_en AT TIME ZONE 'America/Lima', 'YYYY-MM')
+  WHERE tipo = 'incremental' AND (periodo IS NULL OR periodo !~ '^\d{4}-\d{2}$');
+-- cierres hechos antes del selector de mes guardaban el nombre ("Diciembre 2026"): se pasan a 'YYYY-MM'
+UPDATE cargas SET periodo = split_part(periodo, ' ', 2) || '-' || lpad((array_position(ARRAY['enero','febrero','marzo','abril','mayo','junio','julio','agosto','setiembre','octubre','noviembre','diciembre'],
+    replace(lower(split_part(periodo, ' ', 1)), 'septiembre', 'setiembre')))::text, 2, '0')
+  WHERE tipo = 'historico' AND origen = 'cierre' AND periodo ~* '^[a-záéíóú]+ \d{4}$'
+    AND array_position(ARRAY['enero','febrero','marzo','abril','mayo','junio','julio','agosto','setiembre','octubre','noviembre','diciembre'],
+        replace(lower(split_part(periodo, ' ', 1)), 'septiembre', 'setiembre')) IS NOT NULL;

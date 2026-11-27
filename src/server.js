@@ -67,6 +67,41 @@ app.post('/api/historico', auth.soloAdmin, upload.single('archivo'), wrap(async 
   } catch (e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
 }));
 
+
+// ---------- Mes de trabajo
+const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Setiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+const nombreMes = m => `${MESES[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`;
+const mesValido = m => /^\d{4}-(0[1-9]|1[0-2])$/.test(String(m || ''));
+async function estadoMes(mes) {
+  const cierre = (await query(`SELECT c.id, c.confirmado_en, c.lineas FROM cargas c WHERE c.tipo='historico' AND c.origen='cierre' AND c.periodo=$1 ORDER BY id DESC LIMIT 1`, [mes])).rows[0];
+  const { rows: [x] } = await query(`SELECT (SELECT min(periodo) FROM cargas WHERE tipo='incremental' AND estado IN ('preliminar','procesado')) abierto,
+      (SELECT max(periodo) FROM cargas WHERE tipo='historico' AND origen='cierre') ultimo_cerrado`);
+  let estado;
+  if (cierre) estado = 'cerrado';
+  else if (x.abierto && x.abierto !== mes) estado = mes > x.abierto ? 'bloqueado' : 'anterior';
+  else if (!x.abierto && x.ultimo_cerrado && mes <= x.ultimo_cerrado) estado = 'anterior';
+  else estado = 'abierto';
+  return { mes, nombre: nombreMes(mes), estado, abierto: x.abierto, abierto_nombre: x.abierto ? nombreMes(x.abierto) : null,
+    ultimo_cerrado: x.ultimo_cerrado, cierre: cierre ? { id: cierre.id, fecha: cierre.confirmado_en, filas: cierre.lineas } : null };
+}
+
+app.get('/api/periodo', wrap(async (req, res) => {
+  let mes = req.query.mes;
+  if (!mesValido(mes)) {   // por defecto: el mes abierto, o el siguiente al último cerrado, o el mes actual
+    const e = await estadoMes('0000-01');
+    if (e.abierto) mes = e.abierto;
+    else if (e.ultimo_cerrado) { const [y, m] = e.ultimo_cerrado.split('-').map(Number); mes = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`; }
+    else mes = new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 7);
+  }
+  const e = await estadoMes(mes);
+  const base = (await query(`SELECT c.id, c.archivo, count(d.id)::int filas, round(sum(coalesce(d.costo_soles,0)),2)::float soles
+      FROM cargas c LEFT JOIN data_telecom d ON d.carga_id=c.id WHERE c.tipo='historico' AND c.estado='vigente' GROUP BY c.id LIMIT 1`)).rows[0] || null;
+  const inc = (await query(`SELECT c.estado, count(d.id)::int filas, round(sum(coalesce(d.costo_soles,0)),2)::float soles, count(DISTINCT c.id)::int cargas
+      FROM cargas c LEFT JOIN data_telecom d ON d.carga_id=c.id WHERE c.tipo='incremental' AND c.periodo=$1 GROUP BY c.estado`, [mes])).rows;
+  const por = Object.fromEntries(inc.map(r => [r.estado, r]));
+  res.json({ ...e, base, procesado: por.procesado || null, preliminar: por.preliminar || null, cerrado: por.cerrado || null });
+}));
+
 // Volumen cargado: histórico (migración del maestro) vs cargas incrementales (confirmadas y preliminares)
 app.get('/graficos', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'graficos.html')));
 app.get('/api/graficos', wrap(async (req, res) => {
@@ -91,7 +126,9 @@ app.get('/api/cargas', wrap(async (req, res) => {
         FROM data_telecom x WHERE x.carga_id=c.id GROUP BY 1) o) END AS operadores, c.total_archivo, c.creado_por, c.creado_en, c.confirmado_en,
       count(d.id)::int filas, min(d.orden)::int desde, max(d.orden)::int hasta,
       count(d.id) FILTER (WHERE c.tipo = 'incremental' AND c.estado IN ('preliminar','procesado') AND (d.ceco IS NULL OR d.subcuenta IS NULL OR d.tipo IS NULL OR d.status IS NULL))::int pendientes
-    FROM cargas c LEFT JOIN data_telecom d ON d.carga_id = c.id GROUP BY c.id ORDER BY c.id DESC`);
+    FROM cargas c LEFT JOIN data_telecom d ON d.carga_id = c.id
+    WHERE c.tipo = 'historico' OR $1::text IS NULL OR c.periodo = $1
+    GROUP BY c.id ORDER BY c.id DESC`, [mesValido(req.query.mes) ? req.query.mes : null]);
   res.json(rows);
 }));
 
@@ -99,6 +136,12 @@ app.post('/api/cargas', upload.single('archivo'), wrap(async (req, res) => {
   if (!req.file) throw new Error('Adjunta el archivo del proveedor');
   const proveedor = String(req.body.proveedor || '').trim();
   if (!proveedor) throw new Error('Indica el operador del archivo');
+  const mes = req.body.mes;
+  if (!mesValido(mes)) throw new Error('Selecciona el mes de trabajo');
+  const em = await estadoMes(mes);
+  if (em.estado === 'cerrado') throw new Error(`${em.nombre} ya está cerrado.`);
+  if (em.estado === 'bloqueado') throw new Error(`${em.abierto_nombre} sigue abierto: ciérralo antes de cargar ${em.nombre}.`);
+  if (em.estado === 'anterior') throw new Error(`${em.nombre} es anterior al periodo en curso; no admite cargas nuevas.`);
   const lines = await parseFacturas(req.file.buffer);
   if (!lines.length) throw new Error('El archivo no trae líneas');
   // histórico del mismo operador (base vigente + cargas procesadas)
@@ -109,8 +152,8 @@ app.post('/api/cargas', upload.single('archivo'), wrap(async (req, res) => {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const c = await client.query(`INSERT INTO cargas (proveedor, archivo, lineas, total_archivo, resumen, creado_por)
-        VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`, [proveedor, req.file.originalname, lines.length, resumen.total_archivo, resumen, req.quien?.usuario || null]);
+    const c = await client.query(`INSERT INTO cargas (proveedor, archivo, lineas, total_archivo, resumen, creado_por, periodo)
+        VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`, [proveedor, req.file.originalname, lines.length, resumen.total_archivo, resumen, req.quien?.usuario || null, mes]);
     const id = c.rows[0].id;
     // numeración provisional (al procesar se renumera a continuación del consolidado)
     const { rows: [{ m }] } = await client.query(`SELECT coalesce(max(orden),2)::int m FROM data_telecom WHERE carga_id IN (SELECT id FROM cargas WHERE estado IN ('vigente','procesado','preliminar'))`);
@@ -178,8 +221,11 @@ app.post('/api/cargas/:id/confirmar', wrap(async (req, res) => {
 
 // Cerrar periodo: congela el consolidado vigente (histórico vigente + cargas procesadas) como una nueva versión histórica.
 app.post('/api/periodo/cerrar', auth.soloAdmin, wrap(async (req, res) => {
-  const periodo = String(req.body.periodo || '').trim();
-  if (!periodo) throw new Error('Indica el nombre del periodo (ej. Noviembre 2026)');
+  const mes = req.body.mes;
+  if (!mesValido(mes)) throw new Error('Selecciona el mes a cerrar');
+  const em = await estadoMes(mes);
+  if (em.estado !== 'abierto') throw new Error(em.estado === 'cerrado' ? `${em.nombre} ya está cerrado.` : `No se puede cerrar ${em.nombre}: el periodo en curso es ${em.abierto_nombre || '—'}.`);
+  const periodo = em.nombre;
   const pend = await query(`SELECT id, proveedor FROM cargas WHERE estado='preliminar'`);
   if (pend.rowCount) throw new Error(`Hay ${pend.rowCount} carga(s) preliminar(es) (${pend.rows.map(r => '#' + r.id + ' ' + r.proveedor).join(', ')}). Procésalas o descártalas antes de cerrar el periodo.`);
   const client = await pool.connect();
@@ -190,7 +236,7 @@ app.post('/api/periodo/cerrar', auth.soloAdmin, wrap(async (req, res) => {
     const tot = (await client.query(`SELECT count(*)::int filas, coalesce(round(sum(coalesce(costo_soles,0)),2),0)::float total FROM data_telecom WHERE carga_id IN ${ACTIVAS}`)).rows[0];
     const c = await client.query(`INSERT INTO cargas (tipo, proveedor, archivo, estado, lineas, total_archivo, resumen, creado_por, confirmado_en, periodo, origen)
         VALUES ('historico','Varios',$1,'vigente',$2,$3,$4,$5,now(),$6,'cierre') RETURNING id`,
-      [`Cierre ${periodo}`, tot.filas, tot.total, { incluye: act.map(a => a.id) }, req.quien?.usuario || null, periodo]);
+      [`Cierre ${periodo}`, tot.filas, tot.total, { incluye: act.map(a => a.id), periodo }, req.quien?.usuario || null, mes]);
     const id = c.rows[0].id;
     const cols = ['n', 'local', 'subcuenta', 'cid', 'cid_num', 'telefono', 'pct1', 'pct', 'diferencia', 'servicio', 'proveedor', 'mes', 'estado', 'observacion',
       'estado_factura', 'razon_social', 'ceco', 'tipo', 'status', 'unidad', 'refacturacion', 'nombre_tienda', 'gasto', 'tipo_servicio', 'bw', 'recibo',

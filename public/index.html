@@ -9,6 +9,11 @@
 <link rel="stylesheet" href="/comun.css">
 <style>
   .cab{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap}
+  .mesbox{display:flex;align-items:center;gap:8px;background:#fff;border:1px solid var(--line);border-radius:10px;padding:4px 6px 4px 12px}
+  .mesbox label{font-size:12px;color:var(--muted);font-weight:600}
+  .mesbox input{font:inherit;font-weight:600;border:0;background:transparent;color:var(--ink);padding:4px}
+  .est.abierto{background:#e3f4ec;color:#1d7a50}.est.bloqueado,.est.anterior{background:#fdf1d9;color:#8a5a00}
+  .kpi .op{font-size:22px;color:var(--muted);font-weight:700;margin-right:4px}
   .obs{max-width:380px;overflow:hidden;text-overflow:ellipsis}
   #tCargas tr,#tHist tr{cursor:pointer} #tCargas tr.sel td,#tHist tr.sel td{background:#FBF0DC}
   details.ops summary{cursor:pointer;color:var(--accent);font-weight:600}
@@ -23,19 +28,19 @@
       <h1>Cargas de facturas</h1>
       <div class="sub">Cada línea del archivo del proveedor genera exactamente una fila en DATA TELECOM. El consolidado no cambia hasta que proceses la carga.</div>
     </div>
-    <div class="fila"><a class="btn" href="/api/consolidado/excel">⬇ Descargar consolidado</a><button class="btn pri" id="bCerrar" style="display:none" onclick="cerrarPeriodo()">🔒 Cerrar periodo</button></div>
+    <div class="fila">
+      <div class="mesbox"><label for="mes">Mes de trabajo</label><input type="month" id="mes"><span class="est" id="mesEstado"></span></div>
+      <a class="btn" href="/api/consolidado/excel">⬇ Descargar consolidado</a>
+      <button class="btn pri" id="bCerrar" style="display:none" onclick="cerrarPeriodo()">🔒 Cerrar periodo</button></div>
   </div>
 
-  <div class="kpis">
-    <div class="kpi"><div class="v" id="kFilas">–</div><div class="l">Filas en el consolidado</div></div>
-    <div class="kpi"><div class="v" id="kUltima">–</div><div class="l">Última fila</div></div>
-    <div class="kpi"><div class="v" id="kHist">–</div><div class="l" id="kHistL">Filas del histórico vigente</div></div>
-    <div class="kpi"><div class="v" id="kPre">–</div><div class="l">Cargas preliminares abiertas</div></div>
-  </div>
+  <div class="kpis" id="kpisMes"></div>
 
   <div id="msg" class="aviso"></div>
 
-  <section class="card soloedita">
+  <section class="card" id="avisoMes" style="display:none"></section>
+
+  <section class="card soloedita" id="secNueva">
     <h2>Nueva carga</h2>
     <div class="sub">Sube el archivo de facturas de un operador: el formato EMITIDOS de Claro o la <a href="/api/plantilla">plantilla estándar</a> para los demás. Puedes tener varias cargas preliminares a la vez, de distintos operadores.</div>
     <form id="fCarga" class="fila">
@@ -46,7 +51,7 @@
   </section>
 
   <section class="card">
-    <h2>Cargas incrementales</h2>
+    <h2 id="tituloInc">Cargas incrementales</h2>
     <div class="sub">Archivos de los operadores del periodo en curso. Pasan de <b>Preliminar</b> a <b>Procesado</b> (entran al consolidado vigente) y, al cerrar el periodo, a <b>Cerrado</b>.</div>
     <div class="scroll" style="max-height:32vh;margin-top:10px"><table class="t" id="tCargas"><thead><tr>
       <th>#</th><th>Operador</th><th>Archivo</th><th>Estado</th><th class="num">Líneas</th><th class="num">Filas</th><th>Rango</th>
@@ -107,14 +112,38 @@ async function api(url, opt = {}) {
   if (!r.ok) throw new Error(j.error || j.detail || r.statusText); return j;
 }
 
+let MES = null, PER = null, ES_ADMIN = false;
+const nombreMes = m => { const n = new Date(m + "-15").toLocaleDateString("es-PE", {month: "long", year: "numeric"}); return n.charAt(0).toUpperCase() + n.slice(1); };
 async function cargarResumen() {
-  const r = await api("/api/resumen");
-  $("#kFilas").textContent = N(r.filas); $("#kUltima").textContent = r.ultima_fila ?? "–";
-  $("#kHist").textContent = N(r.historico); $("#kPre").textContent = r.preliminares;
-  $("#kHistL").textContent = `Filas del histórico vigente · ${r.versiones || 0} versión${r.versiones === 1 ? "" : "es"} guardada${r.versiones === 1 ? "" : "s"}`;
+  const [r, p] = await Promise.all([api("/api/resumen"), api("/api/periodo" + (MES ? "?mes=" + MES : ""))]);
+  PER = p; MES = p.mes; $("#mes").value = MES; try { localStorage.setItem("data_telecom_mes", MES); } catch (e) {}
+  const etq = {abierto: "Abierto", cerrado: "Cerrado", bloqueado: "En espera", anterior: "Sin cargas"};
+  $("#mesEstado").className = "est " + p.estado; $("#mesEstado").textContent = etq[p.estado] || p.estado;
+  $("#bCerrar").style.display = ES_ADMIN && p.estado === "abierto" ? "" : "none";
+  const pr = p.procesado || {filas: 0, soles: 0, cargas: 0}, pl = p.preliminar || {filas: 0, cargas: 0}, ce = p.cerrado || {filas: 0, soles: 0, cargas: 0};
+  $("#tituloInc").textContent = `Cargas incrementales · ${p.nombre}`;
+  if (p.estado === "cerrado") {
+    $("#kpisMes").innerHTML = `
+      <div class="kpi"><div class="v">${N(ce.filas)}</div><div class="l">Filas incrementales de ${p.nombre} (${ce.cargas} carga${ce.cargas === 1 ? "" : "s"}) · S/ ${S(ce.soles)}</div></div>
+      <div class="kpi"><div class="v">H${p.cierre.id}</div><div class="l">Base histórica que generó el cierre · ${N(p.cierre.filas)} filas</div></div>
+      <div class="kpi"><div class="v" style="font-size:16px">${new Date(p.cierre.fecha).toLocaleString("es-PE", {dateStyle: "medium", timeStyle: "short"})}</div><div class="l">Fecha de cierre</div></div>
+      <div class="kpi"><div class="v">${N(r.filas)}</div><div class="l">Consolidado vigente hoy</div></div>`;
+  } else {
+    $("#kpisMes").innerHTML = `
+      <div class="kpi"><div class="v" style="color:#2F6FB0">${N(p.base?.filas)}</div><div class="l">Base histórica vigente${p.base ? ` (H${p.base.id})` : ""}</div></div>
+      <div class="kpi"><div class="v" style="color:#9a6516"><span class="op">+</span>${N(pr.filas)}</div><div class="l">Incremental procesado en ${p.nombre} · ${pr.cargas} carga${pr.cargas === 1 ? "" : "s"} · S/ ${S(pr.soles)}</div></div>
+      <div class="kpi"><div class="v"><span class="op">=</span>${N(r.filas)}</div><div class="l">Consolidado (maestro actualizado) · última fila ${r.ultima_fila ?? "–"}</div></div>
+      <div class="kpi"><div class="v ${pl.filas ? "mal" : ""}">${N(pl.filas)}</div><div class="l">Filas en preliminar (${pl.cargas} carga${pl.cargas === 1 ? "" : "s"}): se suman al procesarlas</div></div>`;
+  }
+  const av = $("#avisoMes");
+  const txt = p.estado === "cerrado" ? `🔒 <b>${p.nombre}</b> está cerrado: sus cargas pasaron a la base histórica <b>H${p.cierre.id}</b>. Solo consulta y descarga.`
+    : p.estado === "bloqueado" ? `⏳ <b>${p.abierto_nombre}</b> sigue abierto. Ciérralo antes de empezar a cargar <b>${p.nombre}</b>.`
+    : p.estado === "anterior" ? `<b>${p.nombre}</b> es anterior al periodo en curso y no admite cargas nuevas.` : "";
+  av.innerHTML = txt ? `<div style="font-size:13.5px">${txt}</div>` : ""; av.style.display = txt ? "" : "none";
+  $("#secNueva").style.display = p.estado === "abierto" && puedeEditar ? "" : "none";
 }
 async function cargarCargas() {
-  const rows = await api("/api/cargas");
+  const rows = await api("/api/cargas" + (MES ? "?mes=" + MES : ""));
   const sel = c => `${actual && actual.carga.id === c.id ? "sel" : ""} ${c.estado === "reemplazado" ? "reemp" : ""}`;
   const fecha = d => new Date(d).toLocaleString("es-PE", {dateStyle: "short", timeStyle: "short"});
   const inc = rows.filter(c => c.tipo !== "historico"), his = rows.filter(c => c.tipo === "historico");
@@ -123,7 +152,7 @@ async function cargarCargas() {
     <td class="num">${N(c.lineas)}</td><td class="num ${c.lineas === c.filas ? "ok" : "mal"}">${N(c.filas)}</td><td>${c.estado === "preliminar" ? "provisional" : `${c.desde ?? ""}–${c.hasta ?? ""}`}</td>
     <td class="num">S/ ${S(c.total_archivo)}</td><td class="num ${c.pendientes ? "mal" : ""}">${c.pendientes || "–"}</td><td>${esc(c.creado_por) || "—"}</td>
     <td>${fecha(c.creado_en)}</td><td>${c.estado === "preliminar" && puedeEditar ? `<button class="btn pri" onclick="event.stopPropagation(); verCarga(${c.id})">Revisar y procesar →</button>` : ""}</td></tr>`).join("")
-    || '<tr><td colspan="12" style="color:var(--muted)">Aún no hay cargas incrementales.</td></tr>';
+    || `<tr><td colspan="12" style="color:var(--muted)">Sin cargas en ${PER ? PER.nombre : "este mes"}.</td></tr>`;
   $("#tHist tbody").innerHTML = his.map(c => { const ops = c.operadores || [];
     return `<tr onclick="verCarga(${c.id})" class="${sel(c)}">
     <td>H${c.id}</td><td>${esc(c.archivo)}${c.origen === "cierre" ? ' <span class="tipo incremental">Cierre de periodo</span>' : ""}</td><td><span class="est ${c.estado}">${ESTADO[c.estado] || c.estado}</span></td>
@@ -142,7 +171,7 @@ async function verCarga(id) {
   $("#dSub").textContent = c.estado === "preliminar" ? "Revisa los totales y completa los pendientes. Al procesar, las filas pasan al consolidado."
     : c.estado === "reemplazado" ? `Reemplazada el ${fecha(c.reemplazado_en)} por una versión más reciente del histórico. Se conserva solo para consulta y descarga.`
     : c.estado === "cerrado" ? `Incluida en el cierre de periodo H${c.cerrado_en} (${fecha(c.reemplazado_en)}). Se conserva para consulta y descarga.`
-    : hist ? `Base vigente del consolidado desde el ${fecha(c.creado_en)}${c.origen === "cierre" ? ` (cierre del periodo ${c.periodo})` : ""}.` : `Procesada el ${fecha(c.confirmado_en)}.`;
+    : hist ? `Base vigente del consolidado desde el ${fecha(c.creado_en)}${c.origen === "cierre" ? ` (cierre de ${c.periodo && /^\d{4}-\d{2}$/.test(c.periodo) ? nombreMes(c.periodo) : c.periodo})` : ""}.` : `Procesada el ${fecha(c.confirmado_en)}.`;
   $("#dAcciones").innerHTML = `<a class="btn" href="/api/cargas/${c.id}/excel">⬇ Excel ${hist ? "de esta versión" : "de la carga"}</a>` +
     (pre ? `<button class="btn peligro" onclick="descartar(${c.id})">Descartar</button><button class="btn pri" onclick="confirmar(${c.id})">Procesar y cargar al consolidado</button>` : "");
   if (hist) {
@@ -217,23 +246,21 @@ async function descartar(id) {
   try { await api("/api/cargas/" + id, {method: "DELETE"}); actual = null; $("#detalle").style.display = "none"; msg("Carga descartada."); refrescar(); } catch (e) { msg(e.message, "err"); }
 }
 async function cerrarPeriodo() {
-  const r = await api("/api/resumen"), cs = await api("/api/cargas");
-  const pre = cs.filter(c => c.estado === "preliminar"), proc = cs.filter(c => c.estado === "procesado"), vig = cs.find(c => c.estado === "vigente");
-  if (pre.length) { msg(`Hay ${pre.length} carga(s) preliminar(es) (${pre.map(c => "#" + c.id + " " + c.proveedor).join(", ")}). Procésalas o descártalas antes de cerrar el periodo.`, "err"); return; }
-  const hoy = new Date(), sug = hoy.toLocaleDateString("es-PE", {month: "long", year: "numeric"});
-  const periodo = prompt("Nombre del periodo que cierras:", sug.charAt(0).toUpperCase() + sug.slice(1));
-  if (!periodo) return;
-  if (!confirm(`Cerrar el periodo "${periodo}":\n\n• Base vigente: ${vig ? "H" + vig.id + " · " + N(vig.filas) + " filas" : "–"}\n• Cargas procesadas: ${proc.length} (${proc.map(c => c.proveedor).join(", ") || "ninguna"}) · ${N(proc.reduce((a, c) => a + c.filas, 0))} filas\n• Total: ${N(r.filas)} filas\n\nSe creará una nueva base histórica vigente con todo el consolidado. La base actual quedará Reemplazada y las cargas pasarán a Cerrado. ¿Continuar?`)) return;
-  try { const x = await api("/api/periodo/cerrar", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({periodo})});
-    msg(`Periodo "${periodo}" cerrado: nueva base vigente H${x.id} con ${N(x.filas)} filas (S/ ${S(x.total)}).`); refrescar(x.id);
+  const [r, cs] = await Promise.all([api("/api/resumen"), api("/api/cargas?mes=" + MES)]);
+  const pre = cs.filter(c => c.estado === "preliminar"), proc = cs.filter(c => c.estado === "procesado");
+  if (pre.length) { msg(`Hay ${pre.length} carga(s) preliminar(es) en ${PER.nombre} (${pre.map(c => "#" + c.id + " " + c.proveedor).join(", ")}). Procésalas o descártalas antes de cerrar.`, "err"); return; }
+  if (!confirm(`Cerrar ${PER.nombre}:\n\n• Base vigente: ${PER.base ? "H" + PER.base.id + " · " + N(PER.base.filas) + " filas" : "–"}\n• Incremental del mes: ${proc.length} carga(s) (${[...new Set(proc.map(c => c.proveedor))].join(", ") || "ninguna"}) · ${N(proc.reduce((a, c) => a + c.filas, 0))} filas\n• Consolidado resultante: ${N(r.filas)} filas\n\nEl consolidado pasa a ser la nueva base histórica vigente. Las cargas del mes quedan Cerradas y el mes, en solo lectura. ¿Continuar?`)) return;
+  try { const x = await api("/api/periodo/cerrar", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({mes: MES})});
+    msg(`${PER.nombre} cerrado: nueva base histórica vigente H${x.id} con ${N(x.filas)} filas (S/ ${S(x.total)}).`); refrescar(x.id);
   } catch (e) { msg(e.message, "err"); }
 }
-async function refrescar(id) { await Promise.all([cargarResumen(), cargarCargas()]); if (id) verCarga(id); }
+async function refrescar(id) { await cargarResumen(); await cargarCargas(); if (id) verCarga(id); }
 
 $("#fCarga").onsubmit = async e => {
   e.preventDefault(); const b = e.target.querySelector("button"); b.disabled = true; msg("Procesando archivo…");
   try {
-    const r = await api("/api/cargas", {method: "POST", body: new FormData(e.target)});
+    const fd = new FormData(e.target); fd.append("mes", MES);
+    const r = await api("/api/cargas", {method: "POST", body: fd});
     msg(`Preliminar listo: ${N(r.resumen.lineas)} líneas → ${N(r.resumen.filas)} filas (${r.resumen.desde}–${r.resumen.hasta}). Revisa y confirma.`);
     e.target.reset(); await refrescar(r.id);
   } catch (err) { msg(err.message, "err"); } finally { b.disabled = false; }
@@ -249,7 +276,10 @@ $("#fHist").onsubmit = async e => {
 $("#fFiltro").onchange = pintar; $("#fBuscar").oninput = pintar;
 nav("Cargas").then(y => {
   puedeEditar = !(y && y.solo_lectura);
-  if (y && y.es_admin) { $("#secHist").style.display = ""; $("#bCerrar").style.display = ""; }
+  ES_ADMIN = !!(y && y.es_admin);
+  if (ES_ADMIN) $("#secHist").style.display = "";
+  try { const g = localStorage.getItem("data_telecom_mes"); if (g) MES = g; } catch (e) {}
+  $("#mes").onchange = () => { if (!$("#mes").value) return; MES = $("#mes").value; actual = null; $("#detalle").style.display = "none"; msg(""); refrescar(); };
   api("/api/operadores").then(ops => { $("#lOperadores").innerHTML = ops.map(o => `<option value="${esc(o)}">`).join(""); }).catch(() => {});
   refrescar();
 });

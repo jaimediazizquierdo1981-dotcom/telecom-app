@@ -6,21 +6,16 @@ const { pool, query } = require('./db');
 const { FIELDS } = require('./columns');
 const { parseClaro, exportar, readMaster } = require('./excel');
 const { procesarClaro } = require('./engine');
+const auth = require('./auth');
 
 const app = express();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 30 * 1024 * 1024 } });
 app.use(express.json());
 
-// Acceso: usuario y clave básicos (definir APP_USER y APP_PASSWORD en Render)
-app.use((req, res, next) => {
-  const { APP_USER, APP_PASSWORD } = process.env;
-  if (!APP_PASSWORD || req.path === '/health') return next();
-  const [u, p] = Buffer.from((req.headers.authorization || '').split(' ')[1] || '', 'base64').toString().split(':');
-  if (u === (APP_USER || 'admin') && p === APP_PASSWORD) { req.user = u; return next(); }
-  res.set('WWW-Authenticate', 'Basic realm="DATA TELECOM"').status(401).send('Acceso restringido');
-});
-app.use(express.static(path.join(__dirname, '..', 'public')));
 app.get('/health', (_, res) => res.send('ok'));
+app.use(auth.proteger());
+app.use(auth.rutas());
+app.use(express.static(path.join(__dirname, '..', 'public'), { index: 'index.html' }));
 
 const META = ['cid_num', 'origen', 'campos_cambiados', 'fila_plantilla', 'linea_archivo'];
 const INSERT_COLS = ['orden', 'carga_id', ...FIELDS, ...META];
@@ -44,7 +39,7 @@ app.get('/api/resumen', wrap(async (req, res) => {
 }));
 
 // Migración única del histórico desde el maestro Excel (hoja DATA TELECOM)
-app.post('/api/historico', upload.single('archivo'), wrap(async (req, res) => {
+app.post('/api/historico', auth.soloAdmin, upload.single('archivo'), wrap(async (req, res) => {
   if (!req.file) throw new Error('Adjunta el maestro Excel');
   const { rows: [{ n }] } = await query('SELECT count(*)::int n FROM data_telecom');
   if (n && req.body.reemplazar !== 'si') throw new Error(`Ya hay ${n} filas cargadas. Marca "reemplazar" para volver a cargar el histórico (borra también las cargas).`);
@@ -85,7 +80,7 @@ app.post('/api/cargas', upload.single('archivo'), wrap(async (req, res) => {
   try {
     await client.query('BEGIN');
     const c = await client.query(`INSERT INTO cargas (proveedor, archivo, lineas, total_archivo, resumen, creado_por)
-        VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`, [proveedor, req.file.originalname, lines.length, resumen.total_archivo, resumen, req.user || null]);
+        VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`, [proveedor, req.file.originalname, lines.length, resumen.total_archivo, resumen, req.quien?.usuario || null]);
     const id = c.rows[0].id;
     const { rows: [{ m }] } = await client.query('SELECT coalesce(max(orden),2)::int m FROM data_telecom');
     rows.forEach((r, i) => { r.orden = m + 1 + i; r.carga_id = id; });
@@ -156,5 +151,6 @@ app.get('/api/consolidado/excel', wrap(async (req, res) => {
 }));
 
 const port = process.env.PORT || 3000;
-if (require.main === module) app.listen(port, () => console.log(`DATA TELECOM escuchando en :${port}`));
+app.use((err, req, res, next) => { console.error(err); res.status(500).json({ error: 'Error interno' }); });
+if (require.main === module) auth.refrescarHayUsuarios().catch(() => {}).finally(() => app.listen(port, () => console.log(`DATA TELECOM escuchando en :${port}`)));
 module.exports = app;

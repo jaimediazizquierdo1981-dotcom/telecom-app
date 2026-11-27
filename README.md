@@ -13,6 +13,14 @@ Stack: Node.js/Express + PostgreSQL, desplegable en Render.
 6. **CID sin histórico**: se llena con los datos de Claro (sucursal, razón social normalizada, unidad); Subcuenta, CECO, Tipo y Status quedan **en rojo** para completar.
 7. Control de **posibles duplicados** (mismo recibo + CID + monto ya cargado) y de **circuitos que no vinieron** respecto al mes anterior.
 
+## Seguridad (mismo esquema que el Gestor de Proyectos TyT NGR)
+- Login con usuario, contraseña y **captcha propio**; bloqueo por IP tras 5 intentos fallidos (5 min).
+- Contraseñas guardadas solo como huella **PBKDF2-SHA256** con sal por usuario; contraseña temporal al crear/resetear y cambio obligatorio en el primer ingreso.
+- Sesión firmada (HMAC) en cookie `httpOnly`, `secure`, `sameSite=lax`; **se cierra a los 10 minutos sin actividad** (aviso al minuto 9).
+- Roles: **Administrador** (usuarios, actividad, histórico), **Usuario** (carga y confirma) y **Solo lectura** (consulta y descarga).
+- **Actividad**: log de auditoría de ingresos, cargas, ediciones, confirmaciones, descargas y usuarios (sin contraseñas).
+- Usuario de emergencia (administrador) por variables `APP_USER` / `APP_PASSWORD`. `SESSION_SECRET` firma las sesiones.
+
 ## Flujo
 1. **Histórico (una sola vez):** sección "Histórico" → subir el maestro Excel (hoja DATA TELECOM).
 2. **Nueva carga:** subir el archivo EMITIDOS de Claro → se genera un **preliminar** (no toca el consolidado).
@@ -32,8 +40,8 @@ npm start                 # http://localhost:3000
 ## Desplegar en Render
 1. Subir el repo a GitHub.
 2. Render → **New → Blueprint** → seleccionar el repo (usa `render.yaml`: web service + PostgreSQL).
-3. Definir `APP_PASSWORD` (usuario por defecto `admin`).
-4. Entrar a la app y cargar el histórico desde la sección "Histórico".
+3. Definir `APP_PASSWORD` (usuario de emergencia `admin`). `SESSION_SECRET` se genera solo.
+4. Entrar como `admin`, crear los usuarios en **Usuarios** y cargar el histórico desde la sección "Histórico".
 
 ## Estructura
 ```
@@ -49,4 +57,3 @@ scripts/         migrate y seed
 - Fiberlux (lectura de factura PDF con Claude API) y otros proveedores.
 - Sugerencia de local/CECO para CID nuevos por nombre de sucursal.
 - Automatización con n8n (archivo por correo/Drive → preliminar → aviso).
-- Usuarios con roles (Tecnología / Contabilidad).

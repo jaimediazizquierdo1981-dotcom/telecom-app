@@ -56,3 +56,30 @@ CREATE TABLE IF NOT EXISTS data_telecom (
 CREATE INDEX IF NOT EXISTS ix_dt_cid ON data_telecom (proveedor, cid_num, mes);
 CREATE INDEX IF NOT EXISTS ix_dt_carga ON data_telecom (carga_id);
 CREATE UNIQUE INDEX IF NOT EXISTS ux_dt_orden ON data_telecom (orden);
+
+-- Usuarios de la aplicación (la contraseña nunca se guarda: solo su huella PBKDF2 con sal)
+CREATE TABLE IF NOT EXISTS usuarios (
+  usuario        TEXT PRIMARY KEY,
+  nombre         TEXT NOT NULL,
+  area           TEXT,
+  clave_hash     TEXT NOT NULL,
+  es_admin       BOOLEAN NOT NULL DEFAULT false,
+  solo_lectura   BOOLEAN NOT NULL DEFAULT false,
+  debe_cambiar   BOOLEAN NOT NULL DEFAULT true,
+  activo         BOOLEAN NOT NULL DEFAULT true,
+  ultimo_ingreso TIMESTAMPTZ,
+  creado         TIMESTAMPTZ NOT NULL DEFAULT now(),
+  actualizado    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Log de auditoría: quién hizo qué y cuándo
+CREATE TABLE IF NOT EXISTS logs (
+  id      SERIAL PRIMARY KEY,
+  momento TIMESTAMPTZ NOT NULL DEFAULT now(),
+  usuario TEXT,
+  accion  TEXT NOT NULL,
+  detalle JSONB,
+  ip      TEXT,
+  estado  INTEGER
+);
+CREATE INDEX IF NOT EXISTS ix_logs_momento ON logs (momento DESC);

@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg?v=3">
+<link rel="icon" type="image/png" href="/favicon.png?v=3">
+<link rel="apple-touch-icon" href="/favicon.png?v=3">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ingresar · DATA TELECOM NGR</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;display:grid;grid-template-columns:1.1fr 1fr;font:14px/1.5 "Inter","Segoe UI",system-ui,-apple-system,Arial,sans-serif;color:#0f172a;background:#f8fafc}
+  .lado{position:relative;overflow:hidden;background:radial-gradient(1200px 600px at -10% -10%,#3b5fa8 0%,transparent 60%),radial-gradient(900px 500px at 110% 110%,#f59e0b33 0%,transparent 60%),linear-gradient(150deg,#0f1f3d,#1F3864 55%,#25467d);color:#fff;padding:56px 64px;display:flex;flex-direction:column;justify-content:space-between}
+  .lado:before{content:"";position:absolute;inset:0;background-image:linear-gradient(rgba(255,255,255,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.05) 1px,transparent 1px);background-size:36px 36px;mask-image:linear-gradient(180deg,#000,transparent 85%)}
+  .marca{display:flex;align-items:center;gap:12px;position:relative;font-weight:700;letter-spacing:.2px}
+  .marca img{width:40px;height:40px;border-radius:10px;box-shadow:0 6px 18px rgba(0,0,0,.25)}
+  .lado h1{position:relative;font-size:38px;line-height:1.15;margin:0 0 14px;font-weight:800;letter-spacing:-.5px;max-width:520px}
+  .lado p{position:relative;color:#c7d2fe;max-width:460px;margin:0;font-size:15px}
+  .chips{position:relative;display:flex;gap:8px;flex-wrap:wrap;margin-top:26px}
+  .chips span{border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.08);backdrop-filter:blur(6px);padding:6px 12px;border-radius:999px;font-size:12.5px;color:#e0e7ff}
+  .copy{position:relative;color:#94a3b8;font-size:12px}
+  .form{display:grid;place-items:center;padding:40px 24px}
+  form{width:min(390px,100%)}
+  form h2{font-size:24px;margin:0 0 4px;font-weight:800;letter-spacing:-.3px}
+  form .sub{color:#64748b;margin:0 0 26px}
+  label{display:block;font-size:12.5px;font-weight:600;color:#334155;margin:14px 0 6px}
+  .campo{position:relative}
+  .campo svg{position:absolute;left:12px;top:50%;transform:translateY(-50%);width:17px;height:17px;stroke:#94a3b8;fill:none;stroke-width:2}
+  input{font:inherit;width:100%;border:1px solid #e2e8f0;border-radius:11px;padding:12px 12px 12px 40px;background:#fff;transition:border-color .15s,box-shadow .15s}
+  input:focus{outline:none;border-color:#6366f1;box-shadow:0 0 0 4px rgba(99,102,241,.15)}
+  .ver{position:absolute;right:8px;top:50%;transform:translateY(-50%);border:0;background:none;color:#64748b;cursor:pointer;font-size:12px;font-weight:600;padding:6px}
+  .cap{display:flex;gap:8px;align-items:center}
+  .cap img{border-radius:11px;border:1px solid #e2e8f0;height:56px;width:180px;background:#fff}
+  .cap button{border:1px solid #e2e8f0;background:#fff;border-radius:11px;height:56px;width:52px;cursor:pointer;font-size:20px;color:#475569;transition:transform .3s}
+  .cap button:hover{transform:rotate(180deg)}
+  #c{padding-left:14px;letter-spacing:4px;text-transform:uppercase;margin-top:10px}
+  .entrar{margin-top:22px;width:100%;font:inherit;font-weight:700;border:0;border-radius:11px;padding:13px;color:#fff;cursor:pointer;background:linear-gradient(135deg,#1F3864,#3b5fa8);box-shadow:0 10px 24px rgba(31,56,100,.28);transition:transform .1s,box-shadow .2s}
+  .entrar:hover{box-shadow:0 14px 30px rgba(31,56,100,.36)}
+  .entrar:active{transform:translateY(1px)}
+  .entrar:disabled{opacity:.65;cursor:wait}
+  .err{color:#dc2626;font-size:13px;margin-top:12px;min-height:20px}
+  .seg{display:flex;align-items:center;gap:6px;color:#64748b;font-size:12px;margin-top:18px;justify-content:center}
+  @media (max-width:900px){body{grid-template-columns:1fr}.lado{display:none}}
+</style>
+</head>
+<body>
+<section class="lado">
+  <div class="marca"><img src="/favicon.svg?v=3" alt="">Tecnología y Transformación · NGR</div>
+  <div>
+    <h1>DATA TELECOM</h1>
+    <p>Carga de facturas de telecomunicaciones al consolidado: cruce por circuito, preliminar con validación y control de pendientes antes de confirmar.</p>
+    <div class="chips"><span>Cargas</span><span>Preliminar</span><span>Pendientes</span><span>Consolidado</span></div>
+  </div>
+  <div class="copy">Acceso restringido · uso interno</div>
+</section>
+<section class="form">
+  <form id="f" autocomplete="on">
+    <h2>Bienvenido</h2>
+    <p class="sub">Ingresa tus credenciales para continuar.</p>
+    <label for="u">Usuario</label>
+    <div class="campo"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>
+      <input id="u" name="username" autocomplete="username" required autofocus></div>
+    <label for="p">Contraseña</label>
+    <div class="campo"><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+      <input id="p" name="password" type="password" autocomplete="current-password" required>
+      <button type="button" class="ver" id="ver">Ver</button></div>
+    <label for="c">Código de verificación</label>
+    <div class="cap"><img id="img" alt="Código de verificación"><button type="button" id="otro" title="Generar otro código">↻</button></div>
+    <input id="c" placeholder="Escribe el código" autocomplete="off" maxlength="5" required>
+    <button class="entrar" id="b">Ingresar</button>
+    <div class="err" id="err"></div>
+    <div class="seg">🔒 Conexión segura · la sesión se cierra tras 10 minutos de inactividad</div>
+  </form>
+</section>
+<script>
+const $ = id => document.getElementById(id);
+function nuevo() { $("img").src = "/api/auth/captcha?t=" + Date.now(); $("c").value = ""; }
+$("otro").onclick = nuevo; nuevo();
+$("ver").onclick = () => { const p = $("p"); p.type = p.type === "password" ? "text" : "password"; $("ver").textContent = p.type === "password" ? "Ver" : "Ocultar"; };
+$("f").onsubmit = async e => {
+  e.preventDefault(); $("b").disabled = true; $("err").textContent = ""; $("err").style.color = "";
+  const r = await fetch("/api/auth/login", {method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({usuario: $("u").value.trim(), password: $("p").value, captcha: $("c").value})});
+  if (r.ok) { const d = await r.json().catch(() => ({})); location.href = d.cambiar ? "/cambiar-clave" : "/"; return; }
+  const d = await r.json().catch(() => ({}));
+  $("err").textContent = (d.error || d.detail) || "No se pudo ingresar."; $("b").disabled = false; nuevo();
+};
+if (new URLSearchParams(location.search).get("motivo") === "inactividad") {
+  $("err").style.color = "#b45309"; $("err").textContent = "Tu sesión se cerró tras 10 minutos de inactividad. Vuelve a ingresar.";
+}
+</script>
+</body>
+</html>

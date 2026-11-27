@@ -15,7 +15,9 @@
   th,td{padding:7px 8px;border-bottom:1px solid #f0ece4;text-align:left;vertical-align:top}
   th{font-size:11.5px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.3px}
   td.f{white-space:nowrap;font-variant-numeric:tabular-nums}
-  td.d{font-family:ui-monospace,Consolas,monospace;font-size:11.5px;color:#57534e;max-width:640px;word-break:break-word}
+  td.d{font-size:12px;color:#57534e;max-width:420px}
+  td.a{max-width:320px;word-break:break-word;font-weight:600}
+  th.n,td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
   tr.err td{background:#fff5f5}
   .btn{font:inherit;font-size:12.5px;border:1px solid #9a6516;background:#9a6516;color:#fff;border-radius:8px;padding:7px 12px;cursor:pointer}
 </style>
@@ -32,7 +34,7 @@
       <div><label>Buscar (acción o detalle, ej. un CID o recibo)</label><input id="ft" style="width:240px"></div>
       <button class="btn" onclick="cargar()">Filtrar</button>
     </div>
-    <table><thead><tr><th>Fecha y hora</th><th>Usuario</th><th>Acción</th><th>Detalle</th></tr></thead><tbody id="t"></tbody></table>
+    <table><thead><tr><th>Fecha y hora</th><th>Usuario</th><th>Acción</th><th>Archivo</th><th>Operador</th><th class="n">Filas</th><th class="n">Suma facturas S/</th><th>Detalle</th></tr></thead><tbody id="t"></tbody></table>
   </section>
 </main>
 <script src="/comun.js"></script>
@@ -44,10 +46,19 @@ async function cargar() {
   const q = new URLSearchParams({usuario: fu.value, desde: fd.value, hasta: fh.value, texto: ft.value});
   const r = await fetch("/api/logs?" + q);
   const L = r.ok ? await r.json() : [];
-  document.getElementById("t").innerHTML = L.length ? L.map(l => `<tr class="${l.estado >= 400 ? "err" : ""}">
+  const S = n => n == null ? "–" : Number(n).toLocaleString("es-PE", {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  const texto = l => {
+    const d = l.detalle || {};
+    if (d.nota) return esc(d.nota);
+    if (l.accion === "Ingreso" || l.accion === "Salida" || l.accion === "Cambio de contraseña") return "";
+    return [d.carga_id ? `Carga #${d.carga_id}` : "", d.rango ? `filas ${d.rango} del consolidado` : ""].filter(Boolean).join(" · ");
+  };
+  document.getElementById("t").innerHTML = L.length ? L.map(l => { const d = l.detalle || {}; return `<tr class="${l.estado >= 400 ? "err" : ""}">
     <td class="f">${new Date(l.fecha).toLocaleString("es-PE", {dateStyle: "short", timeStyle: "medium"})}</td>
-    <td>${esc(l.usuario) || "—"}</td><td>${esc(l.accion)}${l.estado >= 400 ? ` <small style="color:#b91c1c">(${l.estado})</small>` : ""}</td>
-    <td class="d">${esc(JSON.stringify(l.detalle))}</td></tr>`).join("") : '<tr><td colspan="4">Sin registros para ese filtro.</td></tr>';
+    <td>${esc(l.usuario) || "—"}</td><td>${esc(l.accion)}${l.estado >= 400 ? ` <small style="color:#b91c1c">(rechazado ${l.estado})</small>` : ""}</td>
+    <td class="a">${esc(d.archivo) || ""}</td><td>${esc(d.operador) || ""}</td>
+    <td class="n">${d.filas != null ? Number(d.filas).toLocaleString("es-PE") : ""}</td><td class="n">${d.total != null ? S(d.total) : ""}</td>
+    <td class="d">${texto(l)}</td></tr>`; }).join("") : '<tr><td colspan="8">Sin registros para ese filtro.</td></tr>';
 }
 cargar();
 </script>

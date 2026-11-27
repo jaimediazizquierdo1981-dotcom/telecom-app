@@ -52,8 +52,9 @@ async function quien(req) {
   return r.rowCount && r.rows[0].activo ? r.rows[0] : null;
 }
 
-async function registrar(req, accion, q, estado) {
-  const detalle = { metodo: req.method, ruta: req.path, ...(req.body && Object.keys(req.body).length ? { cuerpo: limpio(req.body) } : {}),
+async function registrar(req, res, accion, q, estado) {
+  const extra = res.locals.audit || {};
+  const detalle = { ...extra, metodo: req.method, ruta: req.path, ...(req.body && Object.keys(req.body).length ? { cuerpo: limpio(req.body) } : {}),
     ...(req.file ? { archivo: req.file.originalname } : {}) };
   const usuario = q?.usuario || (accion === 'Ingreso' ? String(req.body?.usuario || '').toLowerCase() : null);
   console.log('AUDIT', JSON.stringify({ usuario, accion, estado, ...detalle }));
@@ -84,7 +85,7 @@ function proteger() {
       const accion = accionDe(req.method, ruta);
       if (accion === 'Salida') q = q || await quien(req);
       req.quien = q;
-      if (accion) res.on('finish', () => registrar(req, accion, req.quien || q, res.statusCode).catch(e => console.error('AUDIT error:', e.message)));
+      if (accion) res.on('finish', () => registrar(req, res, accion, req.quien || q, res.statusCode).catch(e => console.error('AUDIT error:', e.message)));
       next();
     } catch (e) { next(e); }
   };
@@ -95,6 +96,11 @@ const soloAdminVista = (req, res, next) => (!activo() || req.quien?.es_admin ? n
 
 function rutas() {
   const r = express.Router();
+  // los errores de las rutas async van al manejador de errores (no tumban el servidor)
+  for (const m of ['get', 'post', 'put', 'patch', 'delete']) {
+    const orig = r[m].bind(r);
+    r[m] = (ruta, ...hs) => orig(ruta, ...hs.map(h => (req, res, next) => { try { return Promise.resolve(h(req, res, next)).catch(next); } catch (e) { next(e); } }));
+  }
   const vista = f => (req, res) => res.sendFile(path.join(PUBLIC, f));
   r.get('/login', vista('login.html'));
   r.get('/cambiar-clave', vista('cambiar.html'));
@@ -165,12 +171,14 @@ function rutas() {
     await query('INSERT INTO usuarios (usuario, nombre, area, clave_hash, es_admin, solo_lectura) VALUES ($1,$2,$3,$4,$5,$6)',
       [usuario, nombre, String(req.body.area || '').trim(), seg.hashClave(temporal), !!req.body.es_admin && !lectura, lectura]);
     await refrescarHayUsuarios();
+    res.locals.audit = { nota: `Usuario ${usuario} (${nombre})${lectura ? ' · solo lectura' : req.body.es_admin ? ' · administrador' : ''}` };
     res.json({ usuario, temporal });
   });
   r.post('/api/usuarios/:u/reset', soloAdmin, async (req, res) => {
     const temporal = seg.claveTemporal();
     const x = await query('UPDATE usuarios SET clave_hash=$1, debe_cambiar=true, actualizado=now() WHERE usuario=$2', [seg.hashClave(temporal), req.params.u.toLowerCase()]);
     if (!x.rowCount) return res.status(404).json({ error: 'No existe el usuario.' });
+    res.locals.audit = { nota: `Usuario ${req.params.u.toLowerCase()}` };
     res.json({ temporal });
   });
   r.put('/api/usuarios/:u', soloAdmin, async (req, res) => {
@@ -184,6 +192,7 @@ function rutas() {
     if (!ks.length) return res.status(400).json({ error: 'Sin cambios.' });
     await query(`UPDATE usuarios SET ${ks.map((k, i) => `${k}=$${i + 1}`).join(',')}, actualizado=now() WHERE usuario=$${ks.length + 1}`, [...ks.map(k => campos[k]), u]);
     await refrescarHayUsuarios();
+    res.locals.audit = { nota: `Usuario ${u} · ${ks.map(k => `${k} = ${campos[k]}`).join(', ')}` };
     res.json({ ok: true });
   });
 
@@ -194,7 +203,24 @@ function rutas() {
     if (desde) { p.push(desde); w.push(`momento >= ($${p.length}::date AT TIME ZONE 'America/Lima')`); }
     if (hasta) { p.push(hasta); w.push(`momento < (($${p.length}::date + 1) AT TIME ZONE 'America/Lima')`); }
     if (texto) { p.push('%' + texto + '%'); w.push(`(accion ILIKE $${p.length} OR detalle::text ILIKE $${p.length})`); }
-    res.json((await query(`SELECT id, momento AS fecha, usuario, accion, detalle, ip, estado FROM logs ${w.length ? 'WHERE ' + w.join(' AND ') : ''} ORDER BY momento DESC LIMIT 500`, p)).rows);
+    const L = (await query(`SELECT id, momento AS fecha, usuario, accion, detalle, ip, estado FROM logs ${w.length ? 'WHERE ' + w.join(' AND ') : ''} ORDER BY momento DESC LIMIT 500`, p)).rows;
+    // registros anteriores a este formato: se completan con los datos de la carga o del histórico
+    for (const l of L) {
+      const d = l.detalle || {};
+      if (d.filas != null || l.estado >= 400) continue;
+      if (l.accion === 'Nueva carga (preliminar)' && d.archivo) {
+        const c = (await query(`SELECT c.id, c.proveedor, count(x.id)::int filas, round(sum(coalesce(x.costo_soles,0)),2)::float total FROM cargas c
+          LEFT JOIN data_telecom x ON x.carga_id=c.id WHERE c.archivo=$1 AND c.creado_en <= $2::timestamptz + interval '5 minutes' GROUP BY c.id ORDER BY c.creado_en DESC LIMIT 1`, [d.archivo, l.fecha])).rows[0];
+        if (c) Object.assign(d, { operador: c.proveedor, filas: c.filas, total: c.total, carga_id: c.id });
+        else d.operador = d.cuerpo?.proveedor;
+      } else if (l.accion === 'Cargar histórico del maestro') {
+        const h = (await query(`SELECT count(*)::int filas, round(sum(coalesce(costo_soles,0)),2)::float total FROM data_telecom WHERE carga_id IS NULL`)).rows[0];
+        const ops = (await query(`SELECT initcap(lower(trim(proveedor))) op, count(*)::int n FROM data_telecom WHERE carga_id IS NULL AND proveedor IS NOT NULL GROUP BY 1 ORDER BY 2 DESC`)).rows;
+        Object.assign(d, h, { operador: ops.map(o => o.op).join(', ') });
+      }
+      l.detalle = d;
+    }
+    res.json(L);
   });
   return r;
 }

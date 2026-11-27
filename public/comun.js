@@ -4,7 +4,7 @@ window.fetch = async (...a) => { const r = await _fetch(...a); if (r.status === 
 const _esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
 
 function nav(activa) {
-  const tabs = [["/", "Cargas"]];
+  const tabs = [["/", "Cargas"], ["/graficos", "Gráficos"]];
   document.body.insertAdjacentHTML("afterbegin", `<nav class="tabs"><div class="brand">DATA TELECOM · TyT NGR</div>
     <div class="tablist">${tabs.map(([h, t]) => `<a href="${h}" class="${t === activa ? "on" : ""}">${t}</a>`).join("")}</div>
     <span class="quien" id="quien"></span><a href="/logout" class="salir">Salir</a></nav>`);

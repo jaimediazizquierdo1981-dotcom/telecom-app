@@ -83,3 +83,28 @@ CREATE TABLE IF NOT EXISTS logs (
   estado  INTEGER
 );
 CREATE INDEX IF NOT EXISTS ix_logs_momento ON logs (momento DESC);
+
+-- ===== Versiones del histórico y estados (v2) =====
+-- cargas.tipo: historico | incremental
+-- estados: historico -> vigente | reemplazado ; incremental -> preliminar | procesado | reemplazado
+ALTER TABLE cargas ADD COLUMN IF NOT EXISTS tipo TEXT NOT NULL DEFAULT 'incremental';
+ALTER TABLE cargas ADD COLUMN IF NOT EXISTS reemplazado_en TIMESTAMPTZ;
+UPDATE cargas SET estado = 'procesado' WHERE estado = 'confirmada';
+DROP INDEX IF EXISTS ux_dt_orden;
+CREATE INDEX IF NOT EXISTS ix_dt_orden ON data_telecom (orden);
+-- el histórico migrado antes de versionar (filas sin carga) pasa a ser la versión 1 vigente
+DO $$
+DECLARE nid INTEGER;
+BEGIN
+  IF EXISTS (SELECT 1 FROM data_telecom WHERE carga_id IS NULL) THEN
+    INSERT INTO cargas (tipo, proveedor, archivo, estado, lineas, total_archivo, creado_por, creado_en, confirmado_en)
+    SELECT 'historico', 'Varios',
+      coalesce((SELECT detalle->>'archivo' FROM logs WHERE accion LIKE 'Cargar histórico%' AND estado < 400 ORDER BY momento DESC LIMIT 1), 'Maestro DATA TELECOM (migración inicial)'),
+      'vigente', count(*), coalesce(sum(costo_soles), 0),
+      (SELECT usuario FROM logs WHERE accion LIKE 'Cargar histórico%' AND estado < 400 ORDER BY momento DESC LIMIT 1),
+      coalesce((SELECT momento FROM logs WHERE accion LIKE 'Cargar histórico%' AND estado < 400 ORDER BY momento DESC LIMIT 1), now()), now()
+    FROM data_telecom WHERE carga_id IS NULL
+    RETURNING id INTO nid;
+    UPDATE data_telecom SET carga_id = nid WHERE carga_id IS NULL;
+  END IF;
+END $$;

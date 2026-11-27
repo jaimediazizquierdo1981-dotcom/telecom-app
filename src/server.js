@@ -20,6 +20,7 @@ app.use(express.static(path.join(__dirname, '..', 'public'), { index: 'index.htm
 const META = ['cid_num', 'origen', 'campos_cambiados', 'fila_plantilla', 'linea_archivo'];
 const INSERT_COLS = ['orden', 'carga_id', ...FIELDS, ...META];
 const EDITABLES = new Set(['local', 'subcuenta', 'ceco', 'tipo', 'status', 'unidad', 'razon_social', 'nombre_tienda', 'observacion', 'servicio', 'estado']);
+const ACTIVAS = "(SELECT id FROM cargas WHERE estado IN ('vigente','procesado'))";   // histórico vigente + cargas incrementales procesadas = consolidado
 const wrap = fn => (req, res) => fn(req, res).catch(e => { console.error(e); res.status(400).json({ error: e.message }); });
 
 async function insertRows(client, rows) {
@@ -32,29 +33,37 @@ async function insertRows(client, rows) {
 
 app.get('/api/resumen', wrap(async (req, res) => {
   const { rows } = await query(`SELECT count(*)::int filas, max(orden)::int ultima_fila,
-      count(*) FILTER (WHERE carga_id IS NULL)::int historico,
-      (SELECT count(*)::int FROM cargas WHERE estado='preliminar') preliminares FROM data_telecom d
-      WHERE carga_id IS NULL OR carga_id IN (SELECT id FROM cargas WHERE estado='confirmada')`);
+      count(*) FILTER (WHERE carga_id IN (SELECT id FROM cargas WHERE tipo='historico'))::int historico,
+      (SELECT count(*)::int FROM cargas WHERE estado='preliminar') preliminares,
+      (SELECT count(*)::int FROM cargas WHERE tipo='historico') versiones FROM data_telecom d
+      WHERE carga_id IN ${ACTIVAS}`);
   res.json(rows[0]);
 }));
 
-// Migración única del histórico desde el maestro Excel (hoja DATA TELECOM)
+// Histórico: cada subida del maestro es una nueva versión. La versión anterior y las cargas incrementales procesadas
+// sobre ella quedan como "reemplazado" (se guardan para consulta y descarga) y la nueva pasa a ser la base vigente.
 app.post('/api/historico', auth.soloAdmin, upload.single('archivo'), wrap(async (req, res) => {
   if (!req.file) throw new Error('Adjunta el maestro Excel');
-  const { rows: [{ n }] } = await query('SELECT count(*)::int n FROM data_telecom');
-  if (n && req.body.reemplazar !== 'si') throw new Error(`Ya hay ${n} filas cargadas. Marca "reemplazar" para volver a cargar el histórico (borra también las cargas).`);
+  const pend = await query(`SELECT id FROM cargas WHERE estado='preliminar'`);
+  if (pend.rowCount) throw new Error(`Hay una carga preliminar (#${pend.rows[0].id}). Procésala o descártala antes de subir una nueva versión del histórico.`);
   const rows = await readMaster(req.file.buffer);
+  if (!rows.length) throw new Error('La hoja DATA TELECOM no trae filas');
+  const total = Math.round(rows.reduce((a, r) => a + Number(r.costo_soles || 0), 0) * 100) / 100;
+  const ops = {};
+  rows.forEach(r => { const o = String(r.proveedor || '').trim(); if (o) { const k = o[0].toUpperCase() + o.slice(1).toLowerCase(); ops[k] = (ops[k] || 0) + 1; } });
+  const operador = Object.entries(ops).sort((a, b) => b[1] - a[1]).map(e => e[0]).join(', ');
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    await client.query('TRUNCATE data_telecom, cargas RESTART IDENTITY');
-    await insertRows(client, rows.map(r => ({ ...r, carga_id: null })));
+    const prev = await client.query(`UPDATE cargas SET estado='reemplazado', reemplazado_en=now() WHERE estado IN ('vigente','procesado') RETURNING id, tipo`);
+    const c = await client.query(`INSERT INTO cargas (tipo, proveedor, archivo, estado, lineas, total_archivo, resumen, creado_por, confirmado_en)
+        VALUES ('historico','Varios',$1,'vigente',$2,$3,$4,$5,now()) RETURNING id`,
+      [req.file.originalname, rows.length, total, { operadores: ops, reemplazo: prev.rows.map(r => r.id) }, req.quien?.usuario || null]);
+    await insertRows(client, rows.map(r => ({ ...r, carga_id: c.rows[0].id })));
     await client.query('COMMIT');
-    const ops = {};
-    rows.forEach(r => { const o = String(r.proveedor || '').trim(); if (o) { const k = o[0].toUpperCase() + o.slice(1).toLowerCase(); ops[k] = (ops[k] || 0) + 1; } });
-    res.locals.audit = { archivo: req.file.originalname, operador: Object.entries(ops).sort((a, b) => b[1] - a[1]).map(e => e[0]).join(', '),
-      filas: rows.length, total: Math.round(rows.reduce((a, r) => a + Number(r.costo_soles || 0), 0) * 100) / 100 };
-    res.json({ filas: rows.length, ultima_fila: rows[rows.length - 1].orden });
+    res.locals.audit = { archivo: req.file.originalname, operador, filas: rows.length, total, carga_id: c.rows[0].id,
+      nota: `Versión #${c.rows[0].id} vigente${prev.rowCount ? ` · reemplaza a ${prev.rows.map(r => '#' + r.id).join(', ')}` : ''}` };
+    res.json({ id: c.rows[0].id, filas: rows.length, ultima_fila: rows[rows.length - 1].orden, reemplazadas: prev.rowCount });
   } catch (e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
 }));
 
@@ -62,23 +71,23 @@ app.post('/api/historico', auth.soloAdmin, upload.single('archivo'), wrap(async 
 app.get('/graficos', (req, res) => res.sendFile(path.join(__dirname, '..', 'public', 'graficos.html')));
 app.get('/api/graficos', wrap(async (req, res) => {
   const porMes = await query(`SELECT to_char(d.mes,'YYYY-MM') AS mes,
-      CASE WHEN d.carga_id IS NULL THEN 'historico' WHEN c.estado='confirmada' THEN 'incremental' ELSE 'preliminar' END AS tipo,
+      CASE WHEN c.tipo='historico' THEN 'historico' WHEN c.estado='procesado' THEN 'incremental' ELSE 'preliminar' END AS tipo,
       count(*)::int AS filas, round(sum(coalesce(d.costo_soles,0)),2)::float AS soles
-    FROM data_telecom d LEFT JOIN cargas c ON c.id=d.carga_id GROUP BY 1,2 ORDER BY 1`);
+    FROM data_telecom d JOIN cargas c ON c.id=d.carga_id WHERE c.estado <> 'reemplazado' GROUP BY 1,2 ORDER BY 1`);
   const porProveedor = await query(`SELECT coalesce(nullif(initcap(lower(trim(d.proveedor))),''),'(sin proveedor)') AS proveedor,
-      CASE WHEN d.carga_id IS NULL THEN 'historico' WHEN c.estado='confirmada' THEN 'incremental' ELSE 'preliminar' END AS tipo,
+      CASE WHEN c.tipo='historico' THEN 'historico' WHEN c.estado='procesado' THEN 'incremental' ELSE 'preliminar' END AS tipo,
       count(*)::int AS filas, round(sum(coalesce(d.costo_soles,0)),2)::float AS soles
-    FROM data_telecom d LEFT JOIN cargas c ON c.id=d.carga_id GROUP BY 1,2`);
-  const cargas = await query(`SELECT c.id, c.proveedor, c.archivo, c.estado, c.creado_en, c.creado_por, count(d.id)::int AS filas,
+    FROM data_telecom d JOIN cargas c ON c.id=d.carga_id WHERE c.estado <> 'reemplazado' GROUP BY 1,2`);
+  const cargas = await query(`SELECT c.id, c.tipo, c.proveedor, c.archivo, c.estado, c.creado_en, c.creado_por, count(d.id)::int AS filas,
       round(sum(coalesce(d.costo_soles,0)),2)::float AS soles
     FROM cargas c LEFT JOIN data_telecom d ON d.carga_id=c.id GROUP BY c.id ORDER BY c.creado_en`);
   res.json({ por_mes: porMes.rows, por_proveedor: porProveedor.rows, cargas: cargas.rows });
 }));
 
 app.get('/api/cargas', wrap(async (req, res) => {
-  const { rows } = await query(`SELECT c.id, c.proveedor, c.archivo, c.estado, c.lineas, c.total_archivo, c.creado_por, c.creado_en, c.confirmado_en,
+  const { rows } = await query(`SELECT c.id, c.tipo, c.reemplazado_en, c.proveedor, c.archivo, c.estado, c.lineas, c.total_archivo, c.creado_por, c.creado_en, c.confirmado_en,
       count(d.id)::int filas, min(d.orden)::int desde, max(d.orden)::int hasta,
-      count(d.id) FILTER (WHERE d.origen <> 'historico' AND (d.ceco IS NULL OR d.subcuenta IS NULL OR d.tipo IS NULL OR d.status IS NULL))::int pendientes
+      count(d.id) FILTER (WHERE c.tipo = 'incremental' AND c.estado <> 'reemplazado' AND (d.ceco IS NULL OR d.subcuenta IS NULL OR d.tipo IS NULL OR d.status IS NULL))::int pendientes
     FROM cargas c LEFT JOIN data_telecom d ON d.carga_id = c.id GROUP BY c.id ORDER BY c.id DESC`);
   res.json(rows);
 }));
@@ -93,7 +102,7 @@ app.post('/api/cargas', upload.single('archivo'), wrap(async (req, res) => {
   const lines = await parseClaro(req.file.buffer);
   if (!lines.length) throw new Error('El archivo no trae líneas');
   const hist = await query(`SELECT * FROM data_telecom WHERE proveedor ILIKE 'claro'
-      AND (carga_id IS NULL OR carga_id IN (SELECT id FROM cargas WHERE estado='confirmada'))`);
+      AND carga_id IN ${ACTIVAS}`);
   const { rows, resumen } = procesarClaro(lines, hist.rows);
   if (rows.length !== lines.length) throw new Error(`Control: ${lines.length} líneas generaron ${rows.length} filas`);
 
@@ -103,7 +112,7 @@ app.post('/api/cargas', upload.single('archivo'), wrap(async (req, res) => {
     const c = await client.query(`INSERT INTO cargas (proveedor, archivo, lineas, total_archivo, resumen, creado_por)
         VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`, [proveedor, req.file.originalname, lines.length, resumen.total_archivo, resumen, req.quien?.usuario || null]);
     const id = c.rows[0].id;
-    const { rows: [{ m }] } = await client.query('SELECT coalesce(max(orden),2)::int m FROM data_telecom');
+    const { rows: [{ m }] } = await client.query(`SELECT coalesce(max(orden),2)::int m FROM data_telecom WHERE carga_id IN ${ACTIVAS}`);
     rows.forEach((r, i) => { r.orden = m + 1 + i; r.carga_id = id; });
     await insertRows(client, rows);
     await client.query('COMMIT');
@@ -152,7 +161,7 @@ app.post('/api/cargas/:id/completar-cid', wrap(async (req, res) => {
 
 app.post('/api/cargas/:id/confirmar', wrap(async (req, res) => {
   res.locals.audit = await datosCarga(req.params.id);
-  const r = await query(`UPDATE cargas SET estado='confirmada', confirmado_en=now() WHERE id=$1 AND estado='preliminar' RETURNING id`, [req.params.id]);
+  const r = await query(`UPDATE cargas SET estado='procesado', confirmado_en=now() WHERE id=$1 AND estado='preliminar' RETURNING id`, [req.params.id]);
   if (!r.rowCount) throw new Error('La carga no está en estado preliminar');
   res.json({ ok: true });
 }));
@@ -180,8 +189,7 @@ app.get('/api/cargas/:id/excel', wrap(async (req, res) => {
 }));
 
 app.get('/api/consolidado/excel', wrap(async (req, res) => {
-  const r = await query(`SELECT * FROM data_telecom WHERE carga_id IS NULL
-      OR carga_id IN (SELECT id FROM cargas WHERE estado='confirmada') ORDER BY orden`);
+  const r = await query(`SELECT * FROM data_telecom WHERE carga_id IN ${ACTIVAS} ORDER BY orden`);
   res.locals.audit = { archivo: `DATA_TELECOM_${new Date().toISOString().slice(0, 10)}.xlsx`, operador: 'Todos', filas: r.rows.length,
     total: Math.round(r.rows.reduce((a, x) => a + Number(x.costo_soles || 0), 0) * 100) / 100 };
   sendXlsx(res, await exportar(r.rows), `DATA_TELECOM_${new Date().toISOString().slice(0, 10)}.xlsx`);

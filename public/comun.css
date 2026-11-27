@@ -43,7 +43,9 @@ table.t td.num,table.t th.num{text-align:right;font-variant-numeric:tabular-nums
 .scroll{max-height:62vh;overflow:auto;border:1px solid var(--line);border-radius:12px;background:#fff}
 .chg{background:#FFF2CC} tr.nuevo td{background:#F8CBAD} tr.nuevo td.chg{background:#FFF2CC} td.pend{background:#FF9A9C !important}
 td input{font:inherit;font-size:12px;width:100%;min-width:90px;border:1px solid var(--line);border-radius:6px;padding:3px 6px;background:#fff}
-.est.preliminar{background:#fdf1d9;color:#8a5a00}.est.confirmada{background:#e3f4ec;color:#1d7a50}
+.est.preliminar{background:#fdf1d9;color:#8a5a00}.est.procesado,.est.vigente{background:#e3f4ec;color:#1d7a50}.est.reemplazado{background:#eceef2;color:#6b7280}
+.tipo{font-size:11.5px;padding:2px 8px;border-radius:6px;font-weight:600}.tipo.historico{background:#e6eef8;color:#2F6FB0}.tipo.incremental{background:#FBF0DC;color:#9a6516}
+tr.reemp td{color:#9ca3af}
 .aviso{padding:10px 14px;border-radius:10px;margin-top:14px;display:none;font-size:13px}
 .aviso.err{background:#fbe3e3;color:#a52f2f;display:block}.aviso.inf{background:#FBF0DC;color:#9a6516;display:block}
 .leyenda span{display:inline-block;padding:2px 9px;border-radius:6px;margin-left:6px;font-size:12px}

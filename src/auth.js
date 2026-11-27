@@ -14,11 +14,11 @@ const ACCIONES = [
   ['POST', /^\/api\/auth\/login$/, 'Ingreso'],
   ['POST', /^\/api\/auth\/cambiar$/, 'Cambio de contraseña'],
   ['GET', /^\/logout$/, 'Salida'],
-  ['POST', /^\/api\/historico$/, 'Cargar histórico del maestro'],
+  ['POST', /^\/api\/historico$/, 'Cargar histórico (nueva versión)'],
   ['POST', /^\/api\/cargas$/, 'Nueva carga (preliminar)'],
   ['PATCH', /^\/api\/filas\/\d+$/, 'Editar fila de carga'],
   ['POST', /^\/api\/cargas\/\d+\/completar-cid$/, 'Completar datos de un CID'],
-  ['POST', /^\/api\/cargas\/\d+\/confirmar$/, 'Confirmar carga'],
+  ['POST', /^\/api\/cargas\/\d+\/confirmar$/, 'Procesar carga'],
   ['DELETE', /^\/api\/cargas\/\d+$/, 'Descartar carga'],
   ['GET', /^\/api\/consolidado\/excel$/, 'Descargar consolidado'],
   ['GET', /^\/api\/cargas\/\d+\/excel$/, 'Descargar carga'],
@@ -213,10 +213,13 @@ function rutas() {
           LEFT JOIN data_telecom x ON x.carga_id=c.id WHERE c.archivo=$1 AND c.creado_en <= $2::timestamptz + interval '5 minutes' GROUP BY c.id ORDER BY c.creado_en DESC LIMIT 1`, [d.archivo, l.fecha])).rows[0];
         if (c) Object.assign(d, { operador: c.proveedor, filas: c.filas, total: c.total, carga_id: c.id });
         else d.operador = d.cuerpo?.proveedor;
-      } else if (l.accion === 'Cargar histórico del maestro') {
-        const h = (await query(`SELECT count(*)::int filas, round(sum(coalesce(costo_soles,0)),2)::float total FROM data_telecom WHERE carga_id IS NULL`)).rows[0];
-        const ops = (await query(`SELECT initcap(lower(trim(proveedor))) op, count(*)::int n FROM data_telecom WHERE carga_id IS NULL AND proveedor IS NOT NULL GROUP BY 1 ORDER BY 2 DESC`)).rows;
-        Object.assign(d, h, { operador: ops.map(o => o.op).join(', ') });
+      } else if (l.accion.startsWith('Cargar histórico') && d.archivo) {
+        const c = (await query(`SELECT id FROM cargas WHERE tipo='historico' AND archivo=$1 ORDER BY abs(extract(epoch FROM creado_en - $2::timestamptz)) LIMIT 1`, [d.archivo, l.fecha])).rows[0];
+        if (c) {
+          const h = (await query(`SELECT count(*)::int filas, round(sum(coalesce(costo_soles,0)),2)::float total FROM data_telecom WHERE carga_id=$1`, [c.id])).rows[0];
+          const ops = (await query(`SELECT initcap(lower(trim(proveedor))) op, count(*)::int n FROM data_telecom WHERE carga_id=$1 AND proveedor IS NOT NULL GROUP BY 1 ORDER BY 2 DESC`, [c.id])).rows;
+          Object.assign(d, h, { operador: ops.map(o => o.op).join(', '), carga_id: c.id });
+        }
       }
       l.detalle = d;
     }

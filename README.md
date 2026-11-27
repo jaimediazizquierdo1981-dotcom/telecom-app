@@ -22,10 +22,10 @@ Stack: Node.js/Express + PostgreSQL, desplegable en Render.
 - Usuario de emergencia (administrador) por variables `APP_USER` / `APP_PASSWORD`. `SESSION_SECRET` firma las sesiones.
 
 ## Flujo
-1. **Histórico (una sola vez):** sección "Histórico" → subir el maestro Excel (hoja DATA TELECOM).
+1. **Histórico (versiones):** sección "Histórico" → subir el maestro Excel (hoja DATA TELECOM). Cada subida crea una versión **Vigente**; la anterior y las cargas procesadas sobre ella quedan **Reemplazadas** (se conservan para consulta y descarga).
 2. **Nueva carga:** subir el archivo EMITIDOS de Claro → se genera un **preliminar** (no toca el consolidado).
 3. Revisar totales y resumen por mes; completar pendientes en pantalla ("Aplicar al CID" copia los datos a todas las líneas del mismo circuito).
-4. **Confirmar** → las filas pasan al consolidado. También se puede **descartar**.
+4. **Procesar** → la carga pasa de **Preliminar** a **Procesado** y sus filas entran al consolidado. También se puede **descartar**.
 5. Descargar el **preliminar** (incluye hoja "No vinieron") o el **consolidado** completo en Excel.
 
 ## Correr local

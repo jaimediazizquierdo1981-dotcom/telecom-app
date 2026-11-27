@@ -48,7 +48,7 @@
 
   <section class="card">
     <h2>Historial de cargas</h2>
-    <div class="sub">Cada barra es un lote: la migración inicial del maestro y luego cada archivo de proveedor, en orden de fecha.</div>
+    <div class="sub">Cada barra es un lote en orden de fecha: las versiones del histórico (H) y cada archivo de operador (#). Las versiones reemplazadas se muestran en gris.</div>
     <div class="ley" id="ley2"></div>
     <div class="graf" id="gCargas"></div>
     <details class="tabla"><summary>Ver tabla</summary><div class="scroll" style="max-height:40vh;margin-top:8px"><table class="t" id="tCargas"></table></div></details>
@@ -70,9 +70,10 @@ const MES = ["Ene","Feb","Mar","Abr","May","Jun","Jul","Ago","Set","Oct","Nov","
 const fmtMes = m => m ? MES[+m.slice(5) - 1] + "-" + m.slice(2, 4) : "Sin mes";
 // Paleta validada (validate_palette.js, modo claro): histórico azul, incremental ocre; preliminar = ocre con textura
 const SERIES = [
-  {k: "historico", t: "Histórico (maestro)", c: "#2F6FB0"},
-  {k: "incremental", t: "Cargas confirmadas", c: "#B7791F"},
-  {k: "preliminar", t: "Preliminar (aún no confirmada)", c: "url(#trama)", ley: "repeating-linear-gradient(45deg,#B7791F 0 2px,#F3E2C2 2px 5px)"},
+  {k: "historico", t: "Histórico vigente", c: "#2F6FB0"},
+  {k: "incremental", t: "Cargas procesadas", c: "#B7791F"},
+  {k: "preliminar", t: "Preliminar (aún no procesada)", c: "url(#trama)", ley: "repeating-linear-gradient(45deg,#B7791F 0 2px,#F3E2C2 2px 5px)"},
+  {k: "reemplazado", t: "Versión reemplazada", c: "#A7ADB8"},
 ];
 let D = null, medida = "filas";
 const fmtV = v => medida === "filas" ? N(v) : SOL(v);
@@ -175,13 +176,13 @@ function pintar() {
   document.querySelectorAll("#medida button").forEach(b => b.classList.toggle("on", b.dataset.m === medida));
   const sum = (tipo, k) => D.por_mes.filter(r => r.tipo === tipo).reduce((a, r) => a + r[k], 0);
   const fh = sum("historico", "filas"), fi = sum("incremental", "filas"), fp = sum("preliminar", "filas");
-  const conf = D.cargas.filter(c => c.estado === "confirmada");
+  const conf = D.cargas.filter(c => c.tipo !== "historico" && c.estado === "procesado"), vers = D.cargas.filter(c => c.tipo === "historico");
   document.getElementById("kpis").innerHTML = `
     <div class="kpi"><div class="v">${N(fh + fi)}</div><div class="l">Filas en el consolidado</div></div>
-    <div class="kpi"><div class="v" style="color:#2F6FB0">${N(fh)}</div><div class="l">Histórico (maestro) · ${SOL(sum("historico", "soles"))}</div></div>
-    <div class="kpi"><div class="v" style="color:#9A6516">${N(fi)}</div><div class="l">Cargas confirmadas · ${SOL(sum("incremental", "soles"))}</div></div>
+    <div class="kpi"><div class="v" style="color:#2F6FB0">${N(fh)}</div><div class="l">Histórico vigente · ${SOL(sum("historico", "soles"))} · ${vers.length} versión${vers.length === 1 ? "" : "es"}</div></div>
+    <div class="kpi"><div class="v" style="color:#9A6516">${N(fi)}</div><div class="l">Cargas procesadas · ${SOL(sum("incremental", "soles"))}</div></div>
     <div class="kpi"><div class="v">${fh + fi ? Math.round(100 * fi / (fh + fi)) : 0}%</div><div class="l">Del consolidado vino por carga incremental</div></div>
-    <div class="kpi"><div class="v">${conf.length}</div><div class="l">Cargas confirmadas${fp ? ` · ${N(fp)} filas en preliminar` : ""}</div></div>`;
+    <div class="kpi"><div class="v">${conf.length}</div><div class="l">Cargas procesadas${fp ? ` · ${N(fp)} filas en preliminar` : ""}</div></div>`;
 
   const keys = ["historico", "incremental", "preliminar"].filter(k => D.por_mes.some(r => r.tipo === k));
   document.getElementById("subMes").textContent = `${medida === "filas" ? "Filas" : "Monto sin IGV (Costo Soles)"} por mes de facturación (columna Mes), según su origen.`;
@@ -190,16 +191,18 @@ function pintar() {
   document.getElementById("tMes").innerHTML = `<thead><tr><th>Mes</th>${keys.map(k => `<th class="num">${SERIES.find(s => s.k === k).t}</th>`).join("")}<th class="num">Total</th></tr></thead><tbody>` +
     meses.map(m => `<tr><td>${fmtMes(m)} ${m ? m.slice(0, 4) : ""}</td>${keys.map(k => `<td class="num">${porMes[m][k] ? fmtV(porMes[m][k]) : "–"}</td>`).join("")}<td class="num"><b>${fmtV(keys.reduce((a, k) => a + (porMes[m][k] || 0), 0))}</b></td></tr>`).join("") + "</tbody>";
 
-  // historial: migración del maestro + cada carga
-  const lotes = ["Histórico"], datos = {"Histórico": {historico: sum("historico", medida)}};
-  const meta = {"Histórico": "Migración del maestro"};
-  D.cargas.forEach(c => { const k = "#" + c.id; lotes.push(k); datos[k] = {[c.estado === "confirmada" ? "incremental" : "preliminar"]: c[medida]};
-    meta[k] = `Carga #${c.id} · ${c.proveedor} · ${new Date(c.creado_en).toLocaleDateString("es-PE")}`; });
-  const k2 = ["historico", "incremental", "preliminar"].filter(k => lotes.some(l => datos[l][k]));
+  // historial: cada versión del histórico y cada carga incremental, en orden de fecha
+  const lotes = [], datos = {}, meta = {};
+  D.cargas.forEach(c => { const k = (c.tipo === "historico" ? "H" : "#") + c.id; lotes.push(k);
+    const serie = c.estado === "reemplazado" ? "reemplazado" : c.tipo === "historico" ? "historico" : c.estado === "procesado" ? "incremental" : "preliminar";
+    datos[k] = {[serie]: c[medida]};
+    meta[k] = `${c.tipo === "historico" ? "Histórico v" : "Carga #"}${c.id} · ${c.proveedor} · ${new Date(c.creado_en).toLocaleDateString("es-PE")}${c.estado === "reemplazado" ? " · reemplazada" : ""}`; });
+  const k2 = ["historico", "incremental", "preliminar", "reemplazado"].filter(k => lotes.some(l => datos[l][k]));
   leyenda("ley2", k2); barras("gCargas", lotes, datos, k2, {etiqueta: (c, largo) => largo ? meta[c] : c});
-  document.getElementById("tCargas").innerHTML = `<thead><tr><th>Lote</th><th>Archivo</th><th>Estado</th><th>Usuario</th><th>Fecha</th><th class="num">Filas</th><th class="num">Monto S/</th></tr></thead><tbody>
-    <tr><td>Histórico</td><td>Maestro DATA TELECOM</td><td>Migrado</td><td>–</td><td>–</td><td class="num">${N(fh)}</td><td class="num">${SOL(sum("historico", "soles"))}</td></tr>` +
-    D.cargas.map(c => `<tr><td>#${c.id}</td><td>${esc(c.archivo)}</td><td><span class="est ${c.estado}">${c.estado === "confirmada" ? "Confirmada" : "Preliminar"}</span></td><td>${esc(c.creado_por) || "—"}</td>
+  const EST = {preliminar: "Preliminar", procesado: "Procesado", vigente: "Vigente", reemplazado: "Reemplazado"};
+  document.getElementById("tCargas").innerHTML = `<thead><tr><th>Lote</th><th>Tipo</th><th>Archivo</th><th>Operador</th><th>Estado</th><th>Usuario</th><th>Fecha</th><th class="num">Filas</th><th class="num">Monto S/</th></tr></thead><tbody>` +
+    D.cargas.map(c => `<tr><td>${c.tipo === "historico" ? "H" : "#"}${c.id}</td><td>${c.tipo === "historico" ? "Histórico" : "Incremental"}</td><td>${esc(c.archivo)}</td><td>${esc(c.proveedor)}</td>
+      <td><span class="est ${c.estado}">${EST[c.estado] || c.estado}</span></td><td>${esc(c.creado_por) || "—"}</td>
       <td>${new Date(c.creado_en).toLocaleString("es-PE", {dateStyle: "short", timeStyle: "short"})}</td><td class="num">${N(c.filas)}</td><td class="num">${SOL(c.soles)}</td></tr>`).join("") + "</tbody>";
 
   const porProv = agrupar(D.por_proveedor, "proveedor");

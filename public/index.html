@@ -18,7 +18,7 @@
   <div class="cab">
     <div>
       <h1>Cargas de facturas</h1>
-      <div class="sub">Cada línea del archivo del proveedor genera exactamente una fila en DATA TELECOM. El consolidado no cambia hasta que confirmes la carga.</div>
+      <div class="sub">Cada línea del archivo del proveedor genera exactamente una fila en DATA TELECOM. El consolidado no cambia hasta que proceses la carga.</div>
     </div>
     <a class="btn pri" href="/api/consolidado/excel">⬇ Descargar consolidado</a>
   </div>
@@ -26,7 +26,7 @@
   <div class="kpis">
     <div class="kpi"><div class="v" id="kFilas">–</div><div class="l">Filas en el consolidado</div></div>
     <div class="kpi"><div class="v" id="kUltima">–</div><div class="l">Última fila</div></div>
-    <div class="kpi"><div class="v" id="kHist">–</div><div class="l">Filas del histórico migrado</div></div>
+    <div class="kpi"><div class="v" id="kHist">–</div><div class="l" id="kHistL">Filas del histórico vigente</div></div>
     <div class="kpi"><div class="v" id="kPre">–</div><div class="l">Cargas preliminares abiertas</div></div>
   </div>
 
@@ -44,8 +44,9 @@
 
   <section class="card">
     <h2>Historial de cargas</h2>
+    <div class="sub">Versiones del histórico y cargas incrementales. Haz clic en una fila para ver su detalle o descargarla.</div>
     <div class="scroll" style="max-height:32vh;margin-top:10px"><table class="t" id="tCargas"><thead><tr>
-      <th>#</th><th>Proveedor</th><th>Archivo</th><th>Estado</th><th class="num">Líneas</th><th class="num">Filas</th><th>Rango</th>
+      <th>#</th><th>Tipo</th><th>Operador</th><th>Archivo</th><th>Estado</th><th class="num">Líneas</th><th class="num">Filas</th><th>Rango</th>
       <th class="num">Total archivo</th><th class="num">Pendientes</th><th>Creada por</th><th>Fecha</th></tr></thead><tbody></tbody></table></div>
   </section>
 
@@ -69,12 +70,11 @@
   </section>
 
   <section class="card soloedita" id="secHist" style="display:none">
-    <details><summary style="cursor:pointer;font-weight:600;color:var(--accent)">Histórico · migración inicial del maestro Excel (solo administrador)</summary>
-      <div class="sub" style="margin-top:8px">Carga la hoja DATA TELECOM del maestro. Si ya hay datos, marca "reemplazar": se borran el histórico y todas las cargas.</div>
+    <details><summary style="cursor:pointer;font-weight:600;color:var(--accent)">Histórico · subir una versión del maestro Excel (solo administrador)</summary>
+      <div class="sub" style="margin-top:8px">Sube la hoja DATA TELECOM del maestro. Cada subida crea una <b>nueva versión vigente</b> del histórico: la versión anterior y las cargas procesadas sobre ella quedan en el historial como <b>Reemplazadas</b> (se pueden consultar y descargar, pero ya no forman parte del consolidado).</div>
       <form id="fHist" class="fila">
         <input type="file" name="archivo" accept=".xlsx" required>
-        <label style="font-size:13px"><input type="checkbox" name="reemplazar" value="si"> Reemplazar lo cargado</label>
-        <button type="submit" class="btn">Cargar histórico</button>
+        <button type="submit" class="btn">Subir nueva versión del histórico</button>
       </form>
     </details>
   </section>
@@ -86,6 +86,7 @@ const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&
 const S = n => n == null ? "" : Number(n).toLocaleString("es-PE", {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const F = d => d ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : "";
 const N = n => (n ?? 0).toLocaleString("es-PE");
+const ESTADO = {preliminar: "Preliminar", procesado: "Procesado", vigente: "Vigente", reemplazado: "Reemplazado", confirmada: "Procesado"};
 const PEND = ["subcuenta", "ceco", "tipo", "status"];
 const COLS = [["orden", "Fila"], ["local", "Local"], ["cid", "CID"], ["razon_social", "Razón Social"], ["subcuenta", "Subcuenta"], ["ceco", "CECO"],
   ["tipo", "Tipo"], ["status", "Status"], ["unidad", "Unidad"], ["servicio", "Servicio"], ["mes", "Mes"], ["tipo_servicio", "Tipo de Servicio"],
@@ -103,25 +104,39 @@ async function cargarResumen() {
   const r = await api("/api/resumen");
   $("#kFilas").textContent = N(r.filas); $("#kUltima").textContent = r.ultima_fila ?? "–";
   $("#kHist").textContent = N(r.historico); $("#kPre").textContent = r.preliminares;
+  $("#kHistL").textContent = `Filas del histórico vigente · ${r.versiones || 0} versión${r.versiones === 1 ? "" : "es"} guardada${r.versiones === 1 ? "" : "s"}`;
 }
 async function cargarCargas() {
   const rows = await api("/api/cargas");
-  $("#tCargas tbody").innerHTML = rows.map(c => `<tr onclick="verCarga(${c.id})" class="${actual && actual.carga.id === c.id ? "sel" : ""}">
-    <td>${c.id}</td><td>${esc(c.proveedor)}</td><td>${esc(c.archivo)}</td><td><span class="est ${c.estado}">${c.estado === "preliminar" ? "Preliminar" : "Confirmada"}</span></td>
+  $("#tCargas tbody").innerHTML = rows.map(c => `<tr onclick="verCarga(${c.id})" class="${actual && actual.carga.id === c.id ? "sel" : ""} ${c.estado === "reemplazado" ? "reemp" : ""}">
+    <td>${c.id}</td><td><span class="tipo ${c.tipo}">${c.tipo === "historico" ? "Histórico" : "Incremental"}</span></td><td>${esc(c.proveedor)}</td><td>${esc(c.archivo)}</td>
+    <td><span class="est ${c.estado}">${ESTADO[c.estado] || c.estado}</span></td>
     <td class="num">${N(c.lineas)}</td><td class="num ${c.lineas === c.filas ? "ok" : "mal"}">${N(c.filas)}</td><td>${c.desde ?? ""}–${c.hasta ?? ""}</td>
     <td class="num">S/ ${S(c.total_archivo)}</td><td class="num ${c.pendientes ? "mal" : ""}">${c.pendientes || "–"}</td><td>${esc(c.creado_por) || "—"}</td>
     <td>${new Date(c.creado_en).toLocaleString("es-PE", {dateStyle: "short", timeStyle: "short"})}</td></tr>`).join("")
-    || '<tr><td colspan="11" style="color:var(--muted)">Aún no hay cargas.</td></tr>';
+    || '<tr><td colspan="12" style="color:var(--muted)">Aún no hay cargas.</td></tr>';
 }
 
 async function verCarga(id) {
   actual = await api("/api/cargas/" + id);
-  const c = actual.carga, pre = c.estado === "preliminar" && puedeEditar, R = c.resumen, filas = actual.filas;
+  const c = actual.carga, pre = c.estado === "preliminar" && puedeEditar, R = c.resumen, filas = actual.filas, hist = c.tipo === "historico";
+  const fecha = d => d ? new Date(d).toLocaleString("es-PE", {dateStyle: "short", timeStyle: "short"}) : "";
   $("#detalle").style.display = "";
-  $("#dTitulo").innerHTML = `Carga #${c.id} · ${esc(c.archivo)} <span class="est ${c.estado}">${c.estado === "preliminar" ? "Preliminar" : "Confirmada"}</span>`;
-  $("#dSub").textContent = c.estado === "preliminar" ? "Revisa los totales y completa los pendientes. Al confirmar, las filas pasan al consolidado." : `Confirmada el ${new Date(c.confirmado_en).toLocaleString("es-PE")}.`;
-  $("#dAcciones").innerHTML = `<a class="btn" href="/api/cargas/${c.id}/excel">⬇ Excel de la carga</a>` +
-    (pre ? `<button class="btn peligro" onclick="descartar(${c.id})">Descartar</button><button class="btn pri" onclick="confirmar(${c.id})">Confirmar y cargar al consolidado</button>` : "");
+  $("#dTitulo").innerHTML = `${hist ? "Histórico · versión" : "Carga"} #${c.id} · ${esc(c.archivo)} <span class="est ${c.estado}">${ESTADO[c.estado] || c.estado}</span>`;
+  $("#dSub").textContent = c.estado === "preliminar" ? "Revisa los totales y completa los pendientes. Al procesar, las filas pasan al consolidado."
+    : c.estado === "reemplazado" ? `Reemplazada el ${fecha(c.reemplazado_en)} por una versión más reciente del histórico. Se conserva solo para consulta y descarga.`
+    : hist ? `Base vigente del consolidado desde el ${fecha(c.creado_en)}.` : `Procesada el ${fecha(c.confirmado_en)}.`;
+  $("#dAcciones").innerHTML = `<a class="btn" href="/api/cargas/${c.id}/excel">⬇ Excel ${hist ? "de esta versión" : "de la carga"}</a>` +
+    (pre ? `<button class="btn peligro" onclick="descartar(${c.id})">Descartar</button><button class="btn pri" onclick="confirmar(${c.id})">Procesar y cargar al consolidado</button>` : "");
+  if (hist) {
+    const tot = filas.reduce((a, f) => a + Number(f.costo_soles || 0), 0), ops = Object.entries((R && R.operadores) || {}).sort((a, b) => b[1] - a[1]);
+    $("#dKpis").innerHTML = `<div class="kpi"><div class="v">${N(filas.length)}</div><div class="l">Filas (${filas[0]?.orden ?? ""}–${filas.at(-1)?.orden ?? ""})</div></div>
+      <div class="kpi"><div class="v">S/ ${S(tot)}</div><div class="l">Suma de facturas (Costo Soles)</div></div>
+      <div class="kpi"><div class="v">${ops.length || "–"}</div><div class="l">Operadores${ops.length ? ": " + ops.slice(0, 4).map(o => esc(o[0])).join(", ") + (ops.length > 4 ? "…" : "") : ""}</div></div>`;
+    $("#tMeses").innerHTML = "";
+    $("#tFilas thead").innerHTML = "<tr>" + COLS.map(([k, h]) => `<th class="${k === "costo_soles" ? "num" : ""}">${h}</th>`).join("") + "</tr>";
+    pintar(); cargarCargas(); $("#detalle").scrollIntoView({behavior: "smooth"}); return;
+  }
   const cargado = filas.reduce((a, f) => a + Number(f.costo_soles || 0) + Number(f.costo_dolar || 0), 0), pend = filas.filter(esPend).length;
   $("#dKpis").innerHTML = `
     <div class="kpi"><div class="v">${N(R.lineas)}</div><div class="l">Líneas en el archivo</div></div>
@@ -177,8 +192,8 @@ async function aplicarCid(id) {
 }
 async function confirmar(id) {
   const pend = actual.filas.filter(esPend).length;
-  if (!confirm(`Se agregarán ${actual.filas.length} filas al consolidado.` + (pend ? `\n${pend} filas todavía tienen pendientes (quedarán en rojo).` : "") + "\n¿Confirmar?")) return;
-  try { await api(`/api/cargas/${id}/confirmar`, {method: "POST"}); msg("Carga confirmada y agregada al consolidado."); refrescar(id); } catch (e) { msg(e.message, "err"); }
+  if (!confirm(`Se procesará la carga y se agregarán ${actual.filas.length} filas al consolidado.` + (pend ? `\n${pend} filas todavía tienen pendientes (quedarán en rojo).` : "") + "\n¿Confirmar?")) return;
+  try { await api(`/api/cargas/${id}/confirmar`, {method: "POST"}); msg("Carga procesada y agregada al consolidado."); refrescar(id); } catch (e) { msg(e.message, "err"); }
 }
 async function descartar(id) {
   if (!confirm("Se descartará la carga preliminar completa. ¿Continuar?")) return;
@@ -195,8 +210,11 @@ $("#fCarga").onsubmit = async e => {
   } catch (err) { msg(err.message, "err"); } finally { b.disabled = false; }
 };
 $("#fHist").onsubmit = async e => {
-  e.preventDefault(); const b = e.target.querySelector("button"); b.disabled = true; msg("Cargando histórico… puede tardar un minuto.");
-  try { const r = await api("/api/historico", {method: "POST", body: new FormData(e.target)}); msg(`Histórico cargado: ${N(r.filas)} filas, última fila ${r.ultima_fila}.`); refrescar(); }
+  e.preventDefault();
+  if (!confirm("Se creará una nueva versión vigente del histórico.\nLa versión actual y las cargas procesadas sobre ella quedarán como Reemplazadas (se conservan para consulta).\n¿Continuar?")) return;
+  const b = e.target.querySelector("button"); b.disabled = true; msg("Cargando histórico… puede tardar un minuto.");
+  try { const r = await api("/api/historico", {method: "POST", body: new FormData(e.target)});
+    msg(`Nueva versión #${r.id} del histórico vigente: ${N(r.filas)} filas, última fila ${r.ultima_fila}.${r.reemplazadas ? ` ${r.reemplazadas} versión/carga anterior quedó como Reemplazada.` : ""}`); e.target.reset(); refrescar(r.id); }
   catch (err) { msg(err.message, "err"); } finally { b.disabled = false; }
 };
 $("#fFiltro").onchange = pintar; $("#fBuscar").oninput = pintar;

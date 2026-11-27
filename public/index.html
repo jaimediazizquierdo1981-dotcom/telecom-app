@@ -43,10 +43,10 @@
   </section>
 
   <section class="card">
-    <h2>Historial de cargas</h2>
-    <div class="sub">Versiones del histórico y cargas incrementales. Haz clic en una fila para ver su detalle o descargarla.</div>
+    <h2>Cargas incrementales</h2>
+    <div class="sub">Archivos de los operadores (Claro, etc.). Pasan de Preliminar a Procesado. Haz clic en una fila para ver su detalle o descargarla.</div>
     <div class="scroll" style="max-height:32vh;margin-top:10px"><table class="t" id="tCargas"><thead><tr>
-      <th>#</th><th>Tipo</th><th>Operador</th><th>Archivo</th><th>Estado</th><th class="num">Líneas</th><th class="num">Filas</th><th>Rango</th>
+      <th>#</th><th>Operador</th><th>Archivo</th><th>Estado</th><th class="num">Líneas</th><th class="num">Filas</th><th>Rango</th>
       <th class="num">Total archivo</th><th class="num">Pendientes</th><th>Creada por</th><th>Fecha</th></tr></thead><tbody></tbody></table></div>
   </section>
 
@@ -69,14 +69,18 @@
     <div class="scroll"><table class="t" id="tFilas"><thead></thead><tbody></tbody></table></div>
   </section>
 
-  <section class="card soloedita" id="secHist" style="display:none">
-    <details><summary style="cursor:pointer;font-weight:600;color:var(--accent)">Histórico · subir una versión del maestro Excel (solo administrador)</summary>
-      <div class="sub" style="margin-top:8px">Sube la hoja DATA TELECOM del maestro. Cada subida crea una <b>nueva versión vigente</b> del histórico: la versión anterior y las cargas procesadas sobre ella quedan en el historial como <b>Reemplazadas</b> (se pueden consultar y descargar, pero ya no forman parte del consolidado).</div>
+  <section class="card">
+    <h2>Bases históricas (maestro)</h2>
+    <div class="sub">Versiones del maestro DATA TELECOM. Solo una está Vigente; las anteriores quedan como Reemplazadas para consulta y descarga.</div>
+    <div class="scroll" style="max-height:28vh;margin-top:10px"><table class="t" id="tHist"><thead><tr>
+      <th>Versión</th><th>Archivo</th><th>Estado</th><th class="num">Filas</th><th>Rango</th><th class="num">Suma facturas</th><th>Operadores</th><th>Subida por</th><th>Fecha</th></tr></thead><tbody></tbody></table></div>
+    <div id="secHist" class="soloedita" style="display:none;margin-top:14px;border-top:1px solid #f0ece4;padding-top:12px">
+      <div class="sub">Subir una nueva versión del maestro (solo administrador). Pasa a ser la base vigente; la versión actual y las cargas procesadas sobre ella quedan como <b>Reemplazadas</b>.</div>
       <form id="fHist" class="fila">
         <input type="file" name="archivo" accept=".xlsx" required>
         <button type="submit" class="btn">Subir nueva versión del histórico</button>
       </form>
-    </details>
+    </div>
   </section>
 </main>
 <script src="/comun.js"></script>
@@ -108,13 +112,20 @@ async function cargarResumen() {
 }
 async function cargarCargas() {
   const rows = await api("/api/cargas");
-  $("#tCargas tbody").innerHTML = rows.map(c => `<tr onclick="verCarga(${c.id})" class="${actual && actual.carga.id === c.id ? "sel" : ""} ${c.estado === "reemplazado" ? "reemp" : ""}">
-    <td>${c.id}</td><td><span class="tipo ${c.tipo}">${c.tipo === "historico" ? "Histórico" : "Incremental"}</span></td><td>${esc(c.proveedor)}</td><td>${esc(c.archivo)}</td>
-    <td><span class="est ${c.estado}">${ESTADO[c.estado] || c.estado}</span></td>
+  const sel = c => `${actual && actual.carga.id === c.id ? "sel" : ""} ${c.estado === "reemplazado" ? "reemp" : ""}`;
+  const fecha = d => new Date(d).toLocaleString("es-PE", {dateStyle: "short", timeStyle: "short"});
+  const inc = rows.filter(c => c.tipo !== "historico"), his = rows.filter(c => c.tipo === "historico");
+  $("#tCargas tbody").innerHTML = inc.map(c => `<tr onclick="verCarga(${c.id})" class="${sel(c)}">
+    <td>${c.id}</td><td>${esc(c.proveedor)}</td><td>${esc(c.archivo)}</td><td><span class="est ${c.estado}">${ESTADO[c.estado] || c.estado}</span></td>
     <td class="num">${N(c.lineas)}</td><td class="num ${c.lineas === c.filas ? "ok" : "mal"}">${N(c.filas)}</td><td>${c.desde ?? ""}–${c.hasta ?? ""}</td>
     <td class="num">S/ ${S(c.total_archivo)}</td><td class="num ${c.pendientes ? "mal" : ""}">${c.pendientes || "–"}</td><td>${esc(c.creado_por) || "—"}</td>
-    <td>${new Date(c.creado_en).toLocaleString("es-PE", {dateStyle: "short", timeStyle: "short"})}</td></tr>`).join("")
-    || '<tr><td colspan="12" style="color:var(--muted)">Aún no hay cargas.</td></tr>';
+    <td>${fecha(c.creado_en)}</td></tr>`).join("") || '<tr><td colspan="11" style="color:var(--muted)">Aún no hay cargas incrementales.</td></tr>';
+  $("#tHist tbody").innerHTML = his.map(c => { const ops = (c.operadores || "").split(", ").filter(Boolean);
+    return `<tr onclick="verCarga(${c.id})" class="${sel(c)}">
+    <td>H${c.id}</td><td>${esc(c.archivo)}</td><td><span class="est ${c.estado}">${ESTADO[c.estado] || c.estado}</span></td>
+    <td class="num">${N(c.filas)}</td><td>${c.desde ?? ""}–${c.hasta ?? ""}</td><td class="num">S/ ${S(c.total_archivo)}</td>
+    <td title="${esc(ops.join(", "))}">${ops.length ? esc(ops.slice(0, 3).join(", ")) + (ops.length > 3 ? ` +${ops.length - 3}` : "") : "—"}</td>
+    <td>${esc(c.creado_por) || "—"}</td><td>${fecha(c.creado_en)}</td></tr>`; }).join("") || '<tr><td colspan="9" style="color:var(--muted)">Aún no se ha subido el maestro.</td></tr>';
 }
 
 async function verCarga(id) {

@@ -85,7 +85,8 @@ app.get('/api/graficos', wrap(async (req, res) => {
 }));
 
 app.get('/api/cargas', wrap(async (req, res) => {
-  const { rows } = await query(`SELECT c.id, c.tipo, c.reemplazado_en, c.proveedor, c.archivo, c.estado, c.lineas, c.total_archivo, c.creado_por, c.creado_en, c.confirmado_en,
+  const { rows } = await query(`SELECT c.id, c.tipo, c.reemplazado_en, c.proveedor, c.archivo, c.estado, c.lineas,
+      CASE WHEN c.tipo='historico' THEN string_agg(DISTINCT initcap(lower(trim(d.proveedor))), ', ') END AS operadores, c.total_archivo, c.creado_por, c.creado_en, c.confirmado_en,
       count(d.id)::int filas, min(d.orden)::int desde, max(d.orden)::int hasta,
       count(d.id) FILTER (WHERE c.tipo = 'incremental' AND c.estado <> 'reemplazado' AND (d.ceco IS NULL OR d.subcuenta IS NULL OR d.tipo IS NULL OR d.status IS NULL))::int pendientes
     FROM cargas c LEFT JOIN data_telecom d ON d.carga_id = c.id GROUP BY c.id ORDER BY c.id DESC`);

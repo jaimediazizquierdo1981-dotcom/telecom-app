@@ -29,9 +29,8 @@
       <div class="sub">Cada mes es un maestro independiente: su base + las cargas procesadas de ese mes. Cada línea del archivo genera exactamente una fila.</div>
     </div>
     <div class="fila">
-      <div class="mesbox"><label for="mes">Mes de trabajo</label><input type="month" id="mes"><span class="est" id="mesEstado"></span></div>
-      <a class="btn" id="bDesc" href="/api/consolidado/excel">⬇ Descargar consolidado</a>
-      <button class="btn pri" id="bCerrar" style="display:none" onclick="cerrarPeriodo()">🔒 Cerrar periodo</button></div>
+      <div class="mesbox"><label for="mes">Mes de trabajo</label><input type="month" id="mes"></div>
+      <a class="btn" id="bDesc" href="/api/consolidado/excel">⬇ Descargar consolidado</a></div>
   </div>
 
   <div class="kpis" id="kpisMes"></div>
@@ -52,7 +51,7 @@
 
   <section class="card">
     <h2 id="tituloInc">Cargas incrementales</h2>
-    <div class="sub">Archivos de los operadores del mes seleccionado. Pasan de <b>Preliminar</b> a <b>Procesado</b> (se suman al maestro del mes) y, al cerrar el periodo, a <b>Cerrado</b>.</div>
+    <div class="sub">Archivos de los operadores del mes seleccionado. Pasan de <b>Preliminar</b> a <b>Procesado</b> (se suman al maestro del mes).</div>
     <div class="scroll" style="max-height:32vh;margin-top:10px"><table class="t" id="tCargas"><thead><tr>
       <th>#</th><th>Operador</th><th>Archivo</th><th>Estado</th><th class="num">Líneas</th><th class="num">Filas</th><th>Rango</th>
       <th class="num">Total archivo</th><th class="num">Pendientes</th><th>Creada por</th><th>Fecha</th><th></th></tr></thead><tbody></tbody></table></div>
@@ -79,7 +78,7 @@
 
   <section class="card">
     <h2 id="tituloHist">Bases históricas (maestro)</h2>
-    <div class="sub">Versiones del maestro creadas en el mes seleccionado (subidas o generadas al cerrar el periodo). Solo una está Vigente; las anteriores quedan como Reemplazadas. En la vigente, <b>Operadores cargados</b> se va llenando con cada carga procesada.</div>
+    <div class="sub">Maestro del mes seleccionado. Solo uno está Vigente; si se sube otro, el anterior queda como Reemplazado. En la vigente, <b>Operadores cargados</b> se va llenando con cada carga procesada.</div>
     <div class="scroll" style="max-height:28vh;margin-top:10px"><table class="t" id="tHist"><thead><tr>
       <th>Versión</th><th>Archivo</th><th>Estado</th><th class="num">Filas</th><th>Rango</th><th class="num">Suma facturas</th><th>Operadores cargados</th><th>Subida por</th><th>Fecha</th></tr></thead><tbody></tbody></table></div>
     <div id="secHist" class="soloedita" style="display:none;margin-top:14px;border-top:1px solid #f0ece4;padding-top:12px">
@@ -119,10 +118,6 @@ async function cargarResumen() {
   PER = p; MES = p.mes;
   const r = await api("/api/resumen?mes=" + MES);
   $("#bDesc").href = "/api/consolidado/excel?mes=" + MES; $("#bDesc").textContent = `⬇ Consolidado ${p.nombre}`; $("#mes").value = MES; try { localStorage.setItem("data_telecom_mes", MES); } catch (e) {}
-  const etq = {abierto: "Abierto", cerrado: "Cerrado", bloqueado: "En espera", anterior: "Sin cargas"};
-  $("#mesEstado").className = "est " + p.estado; $("#mesEstado").textContent = etq[p.estado] || p.estado;
-  $("#bCerrar").style.display = ES_ADMIN && p.base && (p.estado === "abierto" || p.procesadas_sin_cerrar) ? "" : "none";
-  $("#bCerrar").textContent = p.estado === "cerrado" ? "🔒 Actualizar cierre" : "🔒 Cerrar periodo";
   const pr = p.procesado || {filas: 0, soles: 0, cargas: 0}, pl = p.preliminar || {filas: 0, cargas: 0}, ce = p.cerrado || {filas: 0, soles: 0, cargas: 0};
   $("#tituloInc").textContent = `Cargas incrementales · ${p.nombre}`;
   if (false) {
@@ -140,7 +135,7 @@ async function cargarResumen() {
   }
   const av = $("#avisoMes");
   const txt = !p.base ? `📄 <b>${p.nombre}</b> todavía no tiene maestro. Súbelo en <b>Bases históricas</b> (abajo) para empezar a cargar los operadores de este mes.`
-    : p.estado === "cerrado" ? `🔒 <b>${p.nombre}</b> se cerró en la base histórica <b>H${p.cierre.id}</b>. Puedes seguir cargando y procesando cambios en este mes${p.procesadas_sin_cerrar ? `; hay <b>${p.procesadas_sin_cerrar}</b> carga(s) procesada(s) después del cierre: usa <b>Actualizar cierre</b> para consolidarlas` : ""}.` : "";
+ : "";
   av.innerHTML = txt ? `<div style="font-size:13.5px">${txt}</div>` : ""; av.style.display = txt ? "" : "none";
   $("#secNueva").style.display = puedeEditar && p.base ? "" : "none";
 }
@@ -286,7 +281,7 @@ $("#fFiltro").onchange = pintar; $("#fBuscar").oninput = pintar;
 nav("Cargas").then(y => {
   puedeEditar = !(y && y.solo_lectura);
   ES_ADMIN = !!(y && y.es_admin);
-  // la subida del maestro solo se muestra mientras no exista una base vigente (después la base se renueva con Cerrar periodo)
+  // la subida del maestro se muestra mientras el mes no tenga maestro
   try { const g = localStorage.getItem("data_telecom_mes"); if (g) MES = g; } catch (e) {}
   $("#mes").onchange = () => { if (!$("#mes").value) return; MES = $("#mes").value; actual = null; $("#detalle").style.display = "none"; msg(""); refrescar(); };
   api("/api/operadores").then(ops => { $("#selOperador").innerHTML = '<option value="">Selecciona el operador…</option>' + ops.map(o => `<option>${esc(o)}</option>`).join(""); }).catch(() => {});
